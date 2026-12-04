@@ -98,6 +98,7 @@ body.app-mode{
   color:var(--ens-ink)
 }
 body.app-mode .sidebar{background:#f3f1e9;border-right:1px solid #e4e0d3;box-shadow:none}
+body.app-mode .sidebar nav{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 body.app-mode .brand{border-bottom-color:#e4e0d3}
 body.app-mode .brand-mark{display:grid;flex:0 0 42px;place-items:center;box-sizing:border-box;width:42px;height:42px;padding:0;border-radius:12px;background:linear-gradient(145deg,#f4e47a,#e5ce54);font:700 21px/1 Manrope,Inter,sans-serif;letter-spacing:-1.5px;text-align:center;color:#171717;box-shadow:0 5px 16px #9d86241f}
 body.app-mode .workspace{background:#fbfaf6;border-color:#e5e1d5;border-radius:11px;color:#68634f}
@@ -105,7 +106,7 @@ body.app-mode .nav{border-radius:9px}
 body.app-mode .nav:hover{background:#ebe9df;color:#24231f}
 body.app-mode .nav.active{background:#efe8c9;color:#29271e;box-shadow:inset 3px 0 #b69d45}
 body.app-mode .sidebar-help{background:#ebe9df;border-color:#e1ddce;border-radius:12px}
-body.app-mode .sidebar-user{border-top-color:#e2ded1}
+body.app-mode .sidebar-user{margin-top:auto;flex:none;border-top-color:#e2ded1}
 body.app-mode .main{background:var(--ens-canvas)}
 body.app-mode .topbar{background:#fffefaeb;border-bottom-color:#e8e5dc;backdrop-filter:blur(20px)}
 body.app-mode .top-search{background:#f8f7f3;border-color:#e8e5dc;border-radius:11px}
