@@ -187,6 +187,22 @@ body.app-mode .motion-slider input:focus-visible{outline:3px solid #b69d45;outli
 body.motion-reduced *,body.motion-reduced *::before,body.motion-reduced *::after{animation-duration:250ms!important;animation-delay:0ms!important;transition-duration:120ms!important}
 body.motion-off,body.motion-off *{scroll-behavior:auto!important}
 body.motion-off *,body.motion-off *::before,body.motion-off *::after{animation:none!important;transition:none!important}
+body.app-mode .guide-video{margin:24px 0 28px}
+body.app-mode .guide-video-frame{width:100%;aspect-ratio:16/9;overflow:hidden;border:1px solid #e8e5dc;border-radius:14px;background:#111;box-shadow:0 6px 20px #17171712}
+body.app-mode .guide-video-frame iframe{display:block;width:100%;height:100%;border:0}
+body.app-mode .guide-video-preview{position:relative;display:grid;place-items:center;width:100%;height:100%;overflow:hidden;padding:0;border:0;background:#171717;color:#fff;text-align:left}
+body.app-mode .guide-video-preview img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform 500ms var(--premium-ease)}
+body.app-mode .guide-video-preview:after{position:absolute;inset:0;content:"";background:linear-gradient(180deg,#00000030,transparent 35%,#0000009c)}
+body.app-mode .guide-video-preview:hover img{transform:scale(1.025)}
+body.app-mode .guide-video-play{position:relative;z-index:1;display:grid;place-items:center;width:64px;height:64px;padding-left:4px;border:1px solid #ffffffb3;border-radius:50%;background:#f5df35;color:#171717;font-size:21px;box-shadow:0 6px 22px #0005;transition:transform 280ms var(--premium-ease)}
+body.app-mode .guide-video-preview:hover .guide-video-play{transform:scale(1.06)}
+body.app-mode .guide-video-duration{position:absolute;z-index:1;top:14px;right:14px;padding:5px 8px;border-radius:5px;background:#000000ad;color:#fff;font:600 10px Inter,sans-serif}
+body.app-mode .guide-video-title{position:absolute;z-index:1;right:16px;bottom:15px;left:16px;color:#fff;font:600 13px/1.45 Inter,sans-serif;text-shadow:0 1px 5px #000}
+body.app-mode .guide-video-caption{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:11px 1px 0;font-size:12px;line-height:1.5;color:#34332f}
+body.app-mode .guide-video-caption a{flex:none;color:#665a1c;text-decoration:none;font-weight:600}
+body.app-mode .guide-video-caption a:hover{text-decoration:underline}
+body.app-mode .guide-video-source{margin:4px 1px 0;color:#88847a;font-size:10px}
+@media(max-width:680px){body.app-mode .guide-video{margin:18px 0 22px}body.app-mode .guide-video-caption{flex-direction:column;gap:5px}body.app-mode .guide-video-play{width:52px;height:52px;font-size:18px}}
 @media(min-width:1051px){
   body.app-mode .content-columns .side-stack{padding-top:62px}
 }
