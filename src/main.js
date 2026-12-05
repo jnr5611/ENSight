@@ -52,7 +52,7 @@ async function databaseRequest(path,{method='GET',body}={}){
 }
 function applyDatabaseState(state){
   if(!Array.isArray(state.categories)||!Array.isArray(state.articles)||!Array.isArray(state.requests)||!state.usage||!state.feedback||!state.analytics)throw new Error('The local SQLite service returned incomplete app data');
-  categories=state.categories;articles=normalizeArticles(state.articles);usage=state.usage;requests=state.requests;feedback=state.feedback;analyticsData=state.analytics
+  categories=state.categories;articles=normalizeArticles(state.articles);usage=state.usage;requests=state.requests;feedback=state.feedback;analyticsData=state.analytics;syncWeeklyDigestGuides()
 }
 async function saveDatabaseState(){
   const state=await databaseRequest('/api/state',{method:'PUT',body:{categories,articles,requests,feedback}});
@@ -103,6 +103,58 @@ function parseKeywords(value){const values=String(value||'').split(',').map(v=>v
 const actualUses=a=>Math.max(0,Number(usage[a.id])||0);
 const keywordList=a=>Array.isArray(a.keywords)?a.keywords:typeof a.keywords==='string'?a.keywords.split(','):[];
 const searchableText=a=>[a.title,a.summary,a.category,a.topic,...(a.steps||[]),...keywordList(a)].join(' ').toLowerCase();
+const weeklyDigestKey='ens_weekly_digest_state',weeklyDigestInterval=7*24*60*60*1000;
+function readWeeklyDigestState(){
+  const saved=load(weeklyDigestKey,{});
+  return {lastViewedAt:typeof saved.lastViewedAt==='string'?saved.lastViewedAt:null,nextDigestAt:typeof saved.nextDigestAt==='string'?saved.nextDigestAt:null,guides:saved.guides&&typeof saved.guides==='object'&&!Array.isArray(saved.guides)?saved.guides:{}}
+}
+function weeklyDigestFingerprint(article){
+  const content=JSON.stringify([article.title,article.category,article.topic,article.summary,article.steps||[],keywordList(article),article.videoId||'',article.videoTitle||'',article.videoSource||'',article.videoDuration||'']);
+  let first=2166136261,second=0x9e3779b9;
+  for(let index=0;index<content.length;index++){
+    const character=content.charCodeAt(index);
+    first=Math.imul(first^character,16777619);second=Math.imul(second^character,2246822519)
+  }
+  return `${first>>>0}:${second>>>0}:${content.length}`
+}
+function syncWeeklyDigestGuides(){
+  const state=readWeeklyDigestState(),now=new Date().toISOString(),ids=new Set(articles.map(article=>String(article.id)));
+  for(const article of articles){
+    const id=String(article.id),fingerprint=weeklyDigestFingerprint(article);
+    if(state.guides[id]?.fingerprint!==fingerprint)state.guides[id]={fingerprint,changedAt:now}
+  }
+  for(const id of Object.keys(state.guides))if(!ids.has(id))delete state.guides[id];
+  localStorage.setItem(weeklyDigestKey,JSON.stringify(state))
+}
+function weeklyDigestDue(){
+  if(!load('ens_preferences',{digest:true,compact:false}).digest)return false;
+  const nextDigest=Date.parse(readWeeklyDigestState().nextDigestAt||'');
+  return !Number.isFinite(nextDigest)||Date.now()>=nextDigest
+}
+function weeklyDigestContent(){
+  const state=readWeeklyDigestState(),lastViewed=Date.parse(state.lastViewedAt||''),hasPreviousDigest=Number.isFinite(lastViewed);
+  const updated=hasPreviousDigest?active().filter(article=>Date.parse(state.guides[String(article.id)]?.changedAt||'')>lastViewed).sort((a,b)=>Date.parse(state.guides[String(b.id)]?.changedAt||'')-Date.parse(state.guides[String(a.id)]?.changedAt||'')):[];
+  const guides=updated.length?updated:pop();
+  return {kind:updated.length?'updates':'popular',count:guides.length,guides:guides.slice(0,5),hasPreviousDigest}
+}
+function acknowledgeWeeklyDigest(){
+  const state=readWeeklyDigestState(),now=Date.now();state.lastViewedAt=new Date(now).toISOString();state.nextDigestAt=new Date(now+weeklyDigestInterval).toISOString();localStorage.setItem(weeklyDigestKey,JSON.stringify(state))
+}
+function weeklyDigestBanner(){
+  const digest=weeklyDigestContent(),message=digest.kind==='updates'?`${digest.count} new or updated guide${digest.count===1?'':'s'} to explore.`:'No new guide updates this week. Catch up on popular guides.';
+  return `<section class="weekly-digest-banner"><div><span class="eyebrow">YOUR WEEKLY GUIDE DIGEST</span><h2>Your roundup is ready</h2><p>${message}</p></div><button class="btn" data-action="weekly-digest">View digest →</button></section>`
+}
+function weeklyDigestNotification(){
+  if(weeklyDigestDue()){
+    const digest=weeklyDigestContent(),label=digest.kind==='updates'?'New and updated guides':'Popular guides for this week';
+    const summary=digest.kind==='updates'?`${digest.count} guide${digest.count===1?'':'s'} changed since your last roundup.`:digest.hasPreviousDigest?'No guides changed since your last roundup. Here are the most-used guides.':'Start with these popular guides from the knowledge base.';
+    const rows=digest.guides.map(article=>`<button class="digest-guide" data-digest-open="${esc(article.id)}"><span><b>${esc(article.title)}</b><small>${esc(article.category)} · ${esc(article.time)} read</small></span><span>Open →</span></button>`).join('');
+    acknowledgeWeeklyDigest();
+    return `<div class="notification-card weekly-digest-card"><span class="eyebrow">WEEKLY KNOWLEDGE DIGEST · DEMO</span><b>${label}</b><p>${summary}</p>${rows?`<div class="digest-guide-list">${rows}</div>`:'<p>No published guides are available right now.</p>'}<small class="digest-note">In-app only. Your next roundup is available in 7 days when you return to ENSight.</small></div>`
+  }
+  const state=readWeeklyDigestState(),nextAt=new Date(Date.parse(state.nextDigestAt||'')||Date.parse(state.lastViewedAt||'')+weeklyDigestInterval).toLocaleDateString();
+  return `<div class="notification-card weekly-digest-card"><span class="eyebrow">WEEKLY KNOWLEDGE DIGEST</span><b>Your next roundup is scheduled</b><p>Available from ${esc(nextAt)} the next time you open ENSight.</p><small class="digest-note">This local demo shows the digest in-app; it does not send email or push notifications.</small></div>`
+}
 const applicationLookups=[
   {name:'Microsoft Word',aliases:['word','ms word','docx','word document','documents'],category:'Microsoft 365'},
   {name:'Microsoft Excel',aliases:['excel','spreadsheet','spreadsheets','xlsx','workbook'],category:'Microsoft 365'},
@@ -226,10 +278,85 @@ function downloadAnalyticsReport(){
   setTimeout(()=>URL.revokeObjectURL(url),1000);
   toast('Analytics report downloaded');
 }
-function settingsPage(){let prefs=load('ens_preferences',{digest:true,compact:false});return `<div class="page-title"><div class="eyebrow">YOUR PREFERENCES</div><h1>Settings</h1></div><p class="page-intro">Manage preferences for this local demonstration.</p><section class="panel settings-panel"><div class="settings-row"><div><b>Weekly knowledge digest</b><p>Show a demo preference for new and recently updated guides.</p></div><label class="switch"><input type="checkbox" data-pref="digest" ${prefs.digest?'checked':''}><span></span></label></div><div class="settings-row"><div><b>Compact guide cards</b><p>Show more guide cards at once with a tighter layout.</p></div><label class="switch"><input type="checkbox" data-pref="compact" ${prefs.compact?'checked':''}><span></span></label></div><div class="settings-row motion-settings-row"><div><b>Interface animations</b><p>Choose full motion, reduced motion, or turn animations off.</p></div><label class="motion-slider"><input type="range" min="0" max="2" step="1" value="${motionLevel}" data-motion-level aria-label="Interface animation level" aria-valuetext="${motionLevels[motionLevel]}"><output data-motion-value aria-live="polite">${motionLevels[motionLevel]}</output><span class="motion-stops" aria-hidden="true"><span>Off</span><span>Reduced</span><span>Full</span></span></label></div><div class="settings-row"><div><b>Demo account</b><p>${role==='admin'?'Administrator':'Employee'} access · ${role==='admin'?'admin@ens.demo':'employee@ens.demo'}</p></div><button class="text-action" data-action="logout">Sign out →</button></div></section><p class="demo-disclaimer">Preferences are stored in local storage. No account service is connected.</p>`}
+function settingsPage(){
+  const prefs=load('ens_preferences',{digest:true,compact:false});
+  return `<div class="page-title"><div class="eyebrow">YOUR PREFERENCES</div><h1>Settings</h1></div><p class="page-intro">Manage preferences for this local demonstration.</p><section class="panel settings-panel"><div class="settings-row"><div><b>Weekly knowledge digest</b><p>Show an in-app roundup of new or updated guides every 7 days when you return. No email is sent.</p></div><label class="switch"><input type="checkbox" data-pref="digest" ${prefs.digest?'checked':''}><span></span></label></div><div class="settings-row"><div><b>Compact guide cards</b><p>Show more guide cards at once with a tighter layout.</p></div><label class="switch"><input type="checkbox" data-pref="compact" ${prefs.compact?'checked':''}><span></span></label></div><div class="settings-row motion-settings-row"><div><b>Interface animations</b><p>Choose full motion, reduced motion, or turn animations off.</p></div><label class="motion-slider"><input type="range" min="0" max="2" step="1" value="${motionLevel}" data-motion-level aria-label="Interface animation level" aria-valuetext="${motionLevels[motionLevel]}"><output data-motion-value aria-live="polite">${motionLevels[motionLevel]}</output><span class="motion-stops" aria-hidden="true"><span>Off</span><span>Reduced</span><span>Full</span></span></label></div><div class="settings-row"><div><b>Demo account</b><p>${role==='admin'?'Administrator':'Employee'} access · ${role==='admin'?'admin@ens.demo':'employee@ens.demo'}</p></div><button class="text-action" data-action="logout">Sign out →</button></div></section><p class="demo-disclaimer">Preferences are stored in local storage. No account service is connected.</p>`
+}
 function queuePage(){if(role!=='admin')return home();let rows=requests.map(r=>`<article class="queue-card"><div class="queue-top"><span class="request-id">${esc(r.id)}</span><span class="status-chip">${esc(r.status)}</span></div><h3>${esc(r.title)}</h3><p>${esc(r.category)} · ${r.type==='knowledge-suggestion'?'Knowledge guide suggestion':`${esc(r.priority||'Normal')} priority`}</p>${r.description?`<p class="queue-description">${esc(r.description)}</p>`:''}${r.steps?.length?`<div class="queue-suggested-steps"><b>Proposed troubleshooting steps</b><ol>${r.steps.map(step=>`<li>${esc(step)}</li>`).join('')}</ol></div>`:''}<div class="queue-actions"><label>Assign to<select data-assign="${esc(r.id)}"><option>${esc(r.assignee||'Unassigned')}</option><option>Sam Lee</option><option>Jordan Patel</option><option>Service Desk</option></select></label><label>Status<select data-status="${esc(r.id)}"><option>${esc(r.status)}</option><option>New</option><option>In progress</option><option>Waiting on employee</option><option>Resolved</option></select></label><button class="text-action" data-note="${esc(r.id)}">Add internal note</button></div></article>`).join('');return `<div class="page-title"><div class="eyebrow">ENS IT SERVICE DESK</div><h1>Request queue</h1></div><p class="page-intro">Review, assign and resolve requests stored in the local SQLite database.</p><section class="request-queue">${rows||'<div class="empty">No demo requests yet. Employee requests will appear here.</div>'}</section><p class="demo-disclaimer">Queue updates persist in local SQLite; requests are not sent to a ticketing system.</p>`}
-function guideVideo(a){if(!/^[A-Za-z0-9_-]{11}$/.test(a.videoId||''))return '';const id=a.videoId,title=esc(a.videoTitle||'Troubleshooting video'),source=esc(a.videoSource||'YouTube'),duration=esc(a.videoDuration||'');return `<section class="guide-video" aria-label="Video walkthrough"><div class="guide-video-frame"><button class="guide-video-preview" type="button" data-play-video="${id}" data-video-title="${title} by ${source}" aria-label="Play video: ${title}"><img src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy"><span class="guide-video-duration">${duration||'VIDEO'}</span><span class="guide-video-play" aria-hidden="true">▶</span><span class="guide-video-title" aria-hidden="true">${title}</span></button></div><div class="guide-video-caption"><span>${title}${duration?` · ${duration}`:''}</span><a href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener noreferrer">Open on YouTube ↗</a></div><p class="guide-video-source">External video · ${source}. Screen details may differ from your ENS setup.</p></section>`}
-document.addEventListener('click',e=>{const button=e.target.closest('[data-play-video]');if(!button)return;const id=button.dataset.playVideo;if(!/^[A-Za-z0-9_-]{11}$/.test(id||''))throw new Error('Invalid video ID in preview');const iframe=document.createElement('iframe');iframe.src=`https://www.youtube-nocookie.com/embed/${id}?rel=0&autoplay=1`;iframe.title=button.dataset.videoTitle||'Troubleshooting video';iframe.loading='eager';iframe.referrerPolicy='strict-origin-when-cross-origin';iframe.allow='accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';iframe.allowFullscreen=true;button.replaceWith(iframe)});
+const videoPreconnectOrigins=['https://www.youtube-nocookie.com','https://i.ytimg.com'],warmedVideoOrigins=new Set();
+function hasStableVideoConnection({restored=false}={}){
+  if(!navigator.onLine)return false;
+  const connection=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
+  if(connection){
+    const effectiveType=connection.effectiveType||'';
+    if(connection.saveData||/^(slow-2g|2g)$/.test(effectiveType))return false;
+    if(Number(connection.rtt)>500)return false;
+    if(effectiveType==='4g')return true;
+    if(effectiveType==='3g')return Number(connection.downlink)>=2;
+    return Number(connection.downlink)>=3
+  }
+  if(restored)return true;
+  return Array.from(document.querySelectorAll('.guide-video-preview img')).some(image=>image.complete&&image.naturalWidth>0)
+}
+function warmVideoConnection(options){
+  if(!hasStableVideoConnection(options))return false;
+  for(const origin of videoPreconnectOrigins){
+    if(warmedVideoOrigins.has(origin))continue;
+    const link=document.createElement('link');link.rel='preconnect';link.href=origin;link.crossOrigin='anonymous';document.head.append(link);warmedVideoOrigins.add(origin)
+  }
+  return true
+}
+function scheduleVideoPreconnect(videoId){
+  const warm=()=>{const button=Array.from(document.querySelectorAll('[data-play-video]')).find(candidate=>candidate.dataset.playVideo===videoId);if(button)warmVideoConnection()};
+  if(window.requestIdleCallback)window.requestIdleCallback(warm,{timeout:1800});else window.setTimeout(warm,900)
+}
+function setVideoNetworkStatus(guide,message,waiting=false){
+  let status=guide.querySelector('.video-network-status');
+  if(!status){status=document.createElement('p');status.className='video-network-status';status.setAttribute('role','status');guide.querySelector('.guide-video-frame').after(status)}
+  status.textContent=message;
+  if(waiting)status.dataset.waitingForNetwork='true';else delete status.dataset.waitingForNetwork
+}
+function loadVideoPlayer(button,{autoplay=true}={}){
+  const id=button.dataset.playVideo;if(!/^[A-Za-z0-9_-]{11}$/.test(id||''))throw new Error('Invalid video ID in preview');
+  const iframe=document.createElement('iframe');
+  iframe.src=`https://www.youtube-nocookie.com/embed/${id}?rel=0&autoplay=${autoplay?1:0}`;
+  iframe.dataset.videoId=id;iframe.title=button.dataset.videoTitle||'Troubleshooting video';iframe.loading='eager';iframe.referrerPolicy='strict-origin-when-cross-origin';iframe.allow='accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';iframe.allowFullscreen=true;
+  button.replaceWith(iframe)
+}
+function recoverPendingVideoPlayers(options){
+  const pending=document.querySelectorAll('.video-network-status[data-waiting-for-network]');
+  if(!pending.length)return;
+  if(!warmVideoConnection(options)){
+    pending.forEach(status=>{status.textContent='Connection is back, but still too weak to preload the player. ENSight will retry when it stabilizes.'});
+    return
+  }
+  pending.forEach(status=>{
+    const guide=status.closest('.guide-video'),button=guide.querySelector('[data-play-video]'),iframe=guide.querySelector('iframe[data-video-id]');
+    if(button)loadVideoPlayer(button,{autoplay:false});
+    else if(iframe){iframe.src=`https://www.youtube-nocookie.com/embed/${iframe.dataset.videoId}?rel=0&autoplay=0`;delete iframe.dataset.waitingForNetwork}
+    status.textContent='Connection is back. The player is ready; select Play to start streaming.';
+    delete status.dataset.waitingForNetwork
+  })
+}
+function guideVideo(a){if(!/^[A-Za-z0-9_-]{11}$/.test(a.videoId||''))return '';const id=a.videoId,title=esc(a.videoTitle||'Troubleshooting video'),source=esc(a.videoSource||'YouTube'),duration=esc(a.videoDuration||'');return `<section class="guide-video" aria-label="Video walkthrough"><div class="guide-video-frame"><button class="guide-video-preview" type="button" data-play-video="${id}" data-video-title="${title} by ${source}" aria-label="Play video: ${title}"><img src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy" decoding="async" fetchpriority="low"><span class="guide-video-duration">${duration||'VIDEO'}</span><span class="guide-video-play" aria-hidden="true">▶</span><span class="guide-video-title" aria-hidden="true">${title}</span></button></div><div class="guide-video-caption"><span>${title}${duration?` · ${duration}`:''}</span><a href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener noreferrer">Open on YouTube ↗</a></div><p class="guide-video-source">External video · ${source}. The player connection warms only on a stable network; video streams when you press Play.</p></section>`}
+document.addEventListener('pointerover',e=>{const button=e.target.closest?.('[data-play-video]');if(button)warmVideoConnection()});
+document.addEventListener('focusin',e=>{if(e.target.matches?.('[data-play-video]'))warmVideoConnection()});
+window.addEventListener('offline',()=>{
+  document.querySelectorAll('.guide-video iframe[data-video-id]').forEach(iframe=>{
+    iframe.dataset.waitingForNetwork='true';
+    setVideoNetworkStatus(iframe.closest('.guide-video'),'Connection lost. The player will reload once your network stabilizes.',true)
+  })
+});
+window.addEventListener('online',()=>recoverPendingVideoPlayers({restored:true}));
+const videoNetwork=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
+videoNetwork?.addEventListener?.('change',()=>recoverPendingVideoPlayers());
+document.addEventListener('click',e=>{
+  const button=e.target.closest('[data-play-video]');if(!button)return;
+  const id=button.dataset.playVideo;if(!/^[A-Za-z0-9_-]{11}$/.test(id||''))throw new Error('Invalid video ID in preview');
+  if(!navigator.onLine){setVideoNetworkStatus(button.closest('.guide-video'),'You are offline. The video will be ready when your connection returns.',true);return}
+  warmVideoConnection();
+  loadVideoPlayer(button)
+});
 function feedbackForm(a){
   const saved=feedback[String(a.id)],entry=typeof saved==='string'?{rating:saved}:saved||{};
   const ratings=[['yes','Solved my issue'],['partly','Helped a little'],['no','Did not solve it']];
@@ -285,6 +412,8 @@ function render(){
   let views={Home:home,Articles:articleList,Categories:categoriesPage,Assistant:assistant,NewRequest:requestFormPage,Requests:requestPage,Admin:admin,Queue:queuePage,Analytics:analyticsPage,Settings:settingsPage};
   const app=document.querySelector('#app');
   app.innerHTML=current?detail(current):(views[page]||home)();
+  if(page==='Home'&&weeklyDigestDue())app.insertAdjacentHTML('afterbegin',weeklyDigestBanner());
+  if(current?.videoId)scheduleVideoPreconnect(String(current.videoId));
   const heroSearch=document.querySelector('.hero-search');
   if(heroSearch)heroSearch.insertAdjacentHTML('beforeend','<div class="search-suggestions" id="hero-search-suggestions" role="listbox"></div>');
   if(page!=='Home'){
@@ -311,7 +440,7 @@ function toast(msg){let el=document.createElement('div');el.className='toast';el
 function openModal(type,a){
   editing=type==='article'?(a||null):null;
   let body;
-  if(type==='notifications')body=`<div class="modal-head"><h2>Notifications</h2><button class="close" data-close>×</button></div><div class="notification-card"><span class="eyebrow">ENS IT · DEMO</span><b>Security reminder</b><p>Never share a password or one-time MFA code with anyone.</p></div><div class="notification-card"><span class="eyebrow">KNOWLEDGE BASE</span><b>New guides are available</b><p>Browse recently updated troubleshooting instructions from your overview.</p></div>`;
+  if(type==='notifications')body=`<div class="modal-head"><h2>Notifications</h2><button class="close" data-close>×</button></div><div class="notification-card"><span class="eyebrow">ENS IT · DEMO</span><b>Security reminder</b><p>Never share a password or one-time MFA code with anyone.</p></div>${load('ens_preferences',{digest:true,compact:false}).digest?weeklyDigestNotification():'<div class="notification-card"><span class="eyebrow">WEEKLY KNOWLEDGE DIGEST</span><b>Digest paused</b><p>Turn on the weekly knowledge digest in Settings to see guide updates here.</p></div>'}`;
   else if(type==='signin')body=`<div class="modal-head"><h2>Choose a demo account</h2><button class="close" data-close>×</button></div><p class="eyebrow">DEMO ACCOUNTS · NO MICROSOFT AUTHENTICATION</p><div class="account-list"><button data-login="employee"><b>Employee</b><span>employee@ens.demo</span></button><button data-login="admin"><b>Administrator</b><span>admin@ens.demo</span></button></div>`;
   else if(type==='request')body=`<div class="modal-head"><h2>Let’s get you sorted.</h2><button class="close" data-close>×</button></div><p class="eyebrow">This demo won’t send or save your message.</p><form class="form" id="support-request-form"><label>Your name<input required value="Junior Malinga"></label><div class="row"><label>Category<select name="category">${categoryOptions(categories[0])}<option>Something else</option></select></label><label>Urgency<select><option>Normal</option><option>High — blocking my work</option><option>Urgent — security risk</option></select></label></div><label>What’s happening?<textarea required rows="4" placeholder="Describe the issue…"></textarea></label><small class="eyebrow">Do not include passwords, MFA codes, or sensitive information.</small><button class="btn">Submit request</button></form>`;
   else if(type==='category')body=`<div class="modal-head"><h2>Add a category</h2><button class="close" data-close>×</button></div><p class="page-intro">New categories will be available in guide filters and the guide editor.</p><form class="form" id="category-form"><label>Category name<input name="category" required maxlength="40" placeholder="e.g. Collaboration tools"></label><button class="btn">Add category</button></form>`;
@@ -339,6 +468,7 @@ document.addEventListener('click',async e=>{
     navigateTo(t.dataset.page);return
   }
   if(t.dataset.category){navigateTo('Articles',{nextFilter:t.dataset.category});return}
+  if(t.dataset.digestOpen){document.querySelector('#modal-root').innerHTML='';t.dataset.open=t.dataset.digestOpen}
   if(t.dataset.open){
     navigationHistory.push(routeState());current=active().find(a=>String(a.id)===t.dataset.open);
     if(current){try{await recordGuideOpen(current.id)}catch(error){reportDatabaseError(error)}stepsDone=new Set()}
@@ -355,7 +485,7 @@ document.addEventListener('click',async e=>{
   if(t.dataset.action==='new-category'){if(role!=='admin'){toast('Administrator demo access only');return}openModal('category');return}
   if(t.dataset.action==='new-article'){if(role!=='admin'){toast('Administrator demo access only');return}openModal('article');return}
   if(t.dataset.action==='search'){navigateTo('Articles',{nextQuery:document.querySelector('#hero-search')?.value||''});return}
-  if(t.dataset.action==='notifications'){openModal('notifications');return}
+  if(t.dataset.action==='weekly-digest'||t.dataset.action==='notifications'){openModal('notifications');render();return}
   if(t.dataset.action==='profile'){
     let menu=document.querySelector('#profile-menu');if(menu){menu.remove();return}
     let el=document.createElement('div');el.id='profile-menu';el.className='profile-menu';el.innerHTML=`<b>${role==='admin'?'Administrator':'Employee'} demo</b><span>${role==='admin'?'admin@ens.demo':'employee@ens.demo'}</span><button data-page="Settings">Account settings</button><button data-action="logout">Sign out</button>`;t.parentElement.append(el);return
@@ -390,7 +520,17 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('focusin',e=>{if(['global-search','hero-search','library-search'].includes(e.target.id))refreshSearchSuggestions()});
 document.addEventListener('change',async e=>{
-  if(e.target.dataset.pref){let prefs=load('ens_preferences',{digest:true,compact:false});prefs[e.target.dataset.pref]=e.target.checked;localStorage.setItem('ens_preferences',JSON.stringify(prefs));if(e.target.dataset.pref==='compact')applyCompactGuidesPreference();toast('Preference saved for this demo')}
+  if(e.target.dataset.pref){
+    const preference=e.target.dataset.pref,prefs=load('ens_preferences',{digest:true,compact:false});
+    prefs[preference]=e.target.checked;localStorage.setItem('ens_preferences',JSON.stringify(prefs));
+    if(preference==='compact')applyCompactGuidesPreference();
+    if(preference==='digest'){
+      const state=readWeeklyDigestState(),now=Date.now();
+      state.lastViewedAt=new Date(now).toISOString();state.nextDigestAt=e.target.checked?new Date(now).toISOString():null;
+      localStorage.setItem(weeklyDigestKey,JSON.stringify(state))
+    }
+    toast('Preference saved for this demo')
+  }
   if(e.target.dataset.status||e.target.dataset.assign){
     const id=e.target.dataset.status||e.target.dataset.assign,request=requests.find(item=>item.id===id);
     if(!request){toast('Create a demo request first to use queue actions');return}

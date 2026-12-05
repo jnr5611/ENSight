@@ -202,6 +202,7 @@ body.app-mode .guide-video-caption{display:flex;justify-content:space-between;al
 body.app-mode .guide-video-caption a{flex:none;color:#665a1c;text-decoration:none;font-weight:600}
 body.app-mode .guide-video-caption a:hover{text-decoration:underline}
 body.app-mode .guide-video-source{margin:4px 1px 0;color:#88847a;font-size:10px}
+body.app-mode .video-network-status{margin:9px 1px 0;padding:9px 11px;border:1px solid #e8dfb8;border-radius:8px;background:#fff9dc;color:#5e521b;font-size:11px;line-height:1.5}
 @media(max-width:680px){body.app-mode .guide-video{margin:18px 0 22px}body.app-mode .guide-video-caption{flex-direction:column;gap:5px}body.app-mode .guide-video-play{width:52px;height:52px;font-size:18px}}
 @media(min-width:1051px){
   body.app-mode .content-columns .side-stack{padding-top:62px}
@@ -322,3 +323,17 @@ body.app-mode.compact-guides .card{min-height:140px;padding:13px}
 body.app-mode.compact-guides .card h3{font-size:15px}
 body.app-mode.compact-guides .card p{font-size:12px;line-height:1.5}
 body.app-mode.compact-guides .card-foot{font-size:10px}
+body.app-mode .weekly-digest-banner{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:0 0 20px;padding:17px 20px;border:1px solid #e8dfb8;border-radius:13px;background:linear-gradient(115deg,#fff9dc,#fffefa);box-shadow:0 4px 14px #24231f07}
+body.app-mode .weekly-digest-banner h2{margin:5px 0;color:#29271e;font:600 17px/1.35 Manrope,Inter,sans-serif}
+body.app-mode .weekly-digest-banner p{margin:0;color:#686354;font-size:12px;line-height:1.5}
+body.app-mode .weekly-digest-banner .btn{flex:none;padding:10px 13px;font-size:12px}
+body.app-mode .weekly-digest-card{margin-top:9px}
+body.app-mode .digest-guide-list{display:grid;gap:6px;margin-top:3px}
+body.app-mode .digest-guide{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:10px;border:1px solid #e8e4d8;border-radius:8px;background:#fffefa;color:#29271f;text-align:left;cursor:pointer}
+body.app-mode .digest-guide:hover,body.app-mode .digest-guide:focus-visible{border-color:#b69d45;background:#fff9dc;outline:0}
+body.app-mode .digest-guide>span:first-child{display:grid;min-width:0;gap:3px}
+body.app-mode .digest-guide b{overflow:hidden;font-size:12px;font-weight:650;text-overflow:ellipsis}
+body.app-mode .digest-guide small,body.app-mode .digest-guide>span:last-child,body.app-mode .digest-note{color:#77746b;font-size:10px}
+body.app-mode .digest-guide>span:last-child{flex:none;color:#65571b;font-weight:650}
+body.app-mode .digest-note{display:block;line-height:1.5}
+@media(max-width:680px){body.app-mode .weekly-digest-banner{align-items:flex-start;flex-direction:column;gap:12px;padding:15px}body.app-mode .weekly-digest-banner .btn{align-self:flex-start}}
