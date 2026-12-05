@@ -269,3 +269,8 @@ body.app-mode .feedback-report-item time{display:block;margin-top:5px;color:#898
   body.app-mode .analytics-panel-heading{align-items:flex-start}
   body.app-mode .chart-caption{font-size:9px}
 }
+body.login-mode .database-error{display:grid;align-content:center;gap:14px;max-width:560px;min-height:70vh;margin:0 auto;padding:32px}
+body.login-mode .database-error .eyebrow{color:#8f7b39}
+body.login-mode .database-error h1{margin:0;color:#24231f;font:650 clamp(30px,5vw,46px)/1.1 Manrope,Inter,sans-serif;letter-spacing:-1.4px}
+body.login-mode .database-error p{margin:0 0 8px;color:#68665f;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+body.login-mode .database-error .btn{justify-self:start}

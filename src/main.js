@@ -17,10 +17,7 @@ const seeds=[
 {id:15,title:'Troubleshoot an app that will not install from Company Portal',category:'Software',topic:'Company Portal',time:'4 min',views:176,summary:'Check account, network, and device status before retrying an approved app installation.',videoId:'nwMIxRBOADE',videoTitle:'Download Microsoft Intune Company Portal on Windows PC',videoSource:'Tips Howto',videoDuration:'2:03',steps:['Open Company Portal and confirm that you are signed in with your ENS work account.','Check that the device is online and has enough free storage.','Open the app details and review any requirement or error shown there.','Retry the install once. If it still fails, capture the app name and error message for IT.']}
 ];
 const load=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))||fallback}catch{return fallback}};
-const savedCategories=load('ens_categories',defaultCategories);
-let categories=[...new Set([...defaultCategories,...(Array.isArray(savedCategories)?savedCategories:[])].filter(c=>typeof c==='string').map(c=>c.trim()).filter(Boolean))];
-localStorage.setItem('ens_categories',JSON.stringify(categories));
-let articles=load('enshub_articles',seeds),usage=load('enshub_usage',{}),requests=load('ens_requests',[]),feedback=load('ens_feedback',{}),page='Home',filter='All',query='',current=null,stepsDone=new Set(),editing=null,role=load('ens_demo_role',null),navigationHistory=[];
+let categories=[...defaultCategories],articles=[...seeds],usage={},requests=[],feedback={},analyticsData=null,page='Home',filter='All',query='',current=null,stepsDone=new Set(),editing=null,role=load('ens_demo_role',null),navigationHistory=[];
 function routeState(){return {page,filter,query,currentId:current?String(current.id):null}}
 function navigateTo(nextPage,{nextFilter='All',nextQuery=query}={}){
   if(page!==nextPage||current)navigationHistory.push(routeState());
@@ -32,17 +29,74 @@ function navigateBack(){
   else{page='Home';filter='All';query='';current=null}
   stepsDone=new Set();render();
 }
-for(const seed of seeds){const existing=articles.find(article=>String(article.id)===String(seed.id));if(!existing)articles.push(seed);else for(const key of ['videoId','videoTitle','videoSource','videoDuration'])if(!existing[key]&&seed[key])existing[key]=seed[key]}
 const motionLevels=['Off','Reduced','Full'],savedMotionLevel=load('ens_motion_level',2);
 let motionLevel=Number.isInteger(savedMotionLevel)&&savedMotionLevel>=0&&savedMotionLevel<=2?savedMotionLevel:2;
 function applyMotionPreference(){document.body.classList.toggle('motion-off',motionLevel===0);document.body.classList.toggle('motion-reduced',motionLevel===1)}
 applyMotionPreference();
 document.addEventListener('input',e=>{const input=e.target;if(!input.matches('[data-motion-level]'))return;const level=input.valueAsNumber;if(!Number.isInteger(level)||level<0||level>2)throw new RangeError('Invalid animation level');motionLevel=level;localStorage.setItem('ens_motion_level',JSON.stringify(level));applyMotionPreference();input.setAttribute('aria-valuetext',motionLevels[level]);input.parentElement.querySelector('[data-motion-value]').value=motionLevels[level]});
-const oldProduct=new RegExp(['N','E','X','U','S'].join(''),'gi');articles=articles.map(a=>Object.fromEntries(Object.entries(a).map(([k,v])=>[k,typeof v==='string'?v.replace(oldProduct,'ENS'):Array.isArray(v)?v.map(x=>typeof x==='string'?x.replace(oldProduct,'ENS'):x):v])));localStorage.setItem('enshub_articles',JSON.stringify(articles));
+const oldProduct=new RegExp(['N','E','X','U','S'].join(''),'gi');
+const normalizeArticles=list=>list.map(article=>Object.fromEntries(Object.entries(article).map(([key,value])=>[key,typeof value==='string'?value.replace(oldProduct,'ENS'):Array.isArray(value)?value.map(item=>typeof item==='string'?item.replace(oldProduct,'ENS'):item):value])));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const active=()=>articles.filter(a=>!a.archived);
 const ico=c=>({'Microsoft 365':'✉','Hardware':'▣','Account access':'♙','Connectivity':'⌁','Printing':'▤','Software':'◈','Security':'⬡'}[c]||'▤');
 const categoryOptions=selected=>categories.map(c=>`<option value="${esc(c)}" ${c===selected?'selected':''}>${esc(c)}</option>`).join('');
+async function databaseRequest(path,{method='GET',body}={}){
+  const options={method};
+  if(body!==undefined){options.headers={'Content-Type':'application/json'};options.body=JSON.stringify(body)}
+  const response=await fetch(path,options),text=await response.text();
+  let result;
+  try{result=text?JSON.parse(text):{}}catch{throw new Error('The local SQLite service returned an invalid response')}
+  if(!response.ok)throw new Error(result.error||`SQLite request failed (${response.status})`);
+  return result
+}
+function applyDatabaseState(state){
+  if(!Array.isArray(state.categories)||!Array.isArray(state.articles)||!Array.isArray(state.requests)||!state.usage||!state.feedback||!state.analytics)throw new Error('The local SQLite service returned incomplete app data');
+  categories=state.categories;articles=normalizeArticles(state.articles);usage=state.usage;requests=state.requests;feedback=state.feedback;analyticsData=state.analytics
+}
+async function saveDatabaseState(){
+  const state=await databaseRequest('/api/state',{method:'PUT',body:{categories,articles,requests,feedback}});
+  applyDatabaseState(state)
+}
+async function recordGuideOpen(id){
+  const state=await databaseRequest('/api/guide-open',{method:'POST',body:{id}});
+  usage=state.usage;analyticsData=state.analytics
+}
+function reportDatabaseError(error){
+  console.error('[ENSight SQLite]',error);
+  toast(`SQLite could not save the change: ${error.message}`)
+}
+async function persistDatabaseChanges(rollback){
+  try{await saveDatabaseState();return true}
+  catch(error){rollback();reportDatabaseError(error);return false}
+}
+function legacyDatabaseState(){
+  const legacyArticles=load('enshub_articles',[]);
+  const migratedArticles=Array.isArray(legacyArticles)?[...legacyArticles]:[];
+  for(const seed of seeds){
+    const existing=migratedArticles.find(article=>String(article.id)===String(seed.id));
+    if(!existing)migratedArticles.push(seed);
+    else for(const key of ['videoId','videoTitle','videoSource','videoDuration'])if(!existing[key]&&seed[key])existing[key]=seed[key]
+  }
+  return {categories:load('ens_categories',[]),articles:migratedArticles,usage:load('enshub_usage',{}),requests:load('ens_requests',[]),feedback:load('ens_feedback',{})}
+}
+function showDatabaseError(error){
+  document.body.classList.add('login-mode');document.body.classList.remove('app-mode');
+  document.querySelector('.sidebar').style.display='none';document.querySelector('.topbar').style.display='none';document.querySelector('footer').style.display='none';
+  document.querySelector('#app').innerHTML=`<section class="database-error"><div class="eyebrow">LOCAL SQLITE DATABASE</div><h1>Database unavailable</h1><p>${esc(error.message)}</p><button class="btn" data-action="retry-database">Retry connection</button></section>`
+}
+async function initializeDatabase(){
+  try{
+    let state=await databaseRequest('/api/state');
+    if(!state.initialized)state=await databaseRequest('/api/seed',{method:'POST',body:{categories:defaultCategories,articles:seeds}});
+    if(!state.migrationComplete){
+      state=await databaseRequest('/api/migrate',{method:'POST',body:legacyDatabaseState()});
+      for(const key of ['ens_categories','enshub_articles','enshub_usage','ens_requests','ens_feedback'])localStorage.removeItem(key)
+    }
+    applyDatabaseState(state);
+    if(role)page=role==='admin'?'Admin':'Home';
+    render()
+  }catch(error){showDatabaseError(error)}
+}
 function parseYouTubeId(value){const input=String(value||'').trim();if(!input)return '';if(/^[A-Za-z0-9_-]{11}$/.test(input))return input;const match=input.match(/^(?:https?:\/\/)?(?:(?:www|m)\.)?(?:youtube(?:-nocookie)?\.com\/(?:watch\?[^#]*?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?:[?&#/].*)?$/i);return match?.[1]||null}
 function parseKeywords(value){const values=String(value||'').split(',').map(v=>v.trim()).filter(Boolean),seen=new Set();return values.filter(value=>{const key=value.toLocaleLowerCase();if(seen.has(key))return false;seen.add(key);return true})}
 const actualUses=a=>Math.max(0,Number(usage[a.id])||0);
@@ -133,35 +187,23 @@ function card(a){return `<button class="card" data-open="${a.id}"><div class="ca
 function home(){let recent=[...active()].slice(-3).reverse();return `<section class="dashboard-welcome"><div><div class="eyebrow">ENS IT SERVICE DESK</div><h1>Good day, Junior<span>.</span></h1><p>Find a clear answer, follow a guide, or ask the IT team for help.</p></div><span class="status-pill"><i></i> All systems operational</span></section><section class="hero"><div class="hero-copy"><div class="eyebrow">SELF-SERVICE, MADE SIMPLE</div><h2>What can we help<br>you <em>solve?</em></h2><p>Search trusted guides across your everyday tools and devices.</p><div class="hero-search"><span>⌕</span><input id="hero-search" value="${esc(query)}" placeholder="Try “Outlook not syncing”"><button data-action="search">Search →</button></div><div class="try-links">SUGGESTED <button data-query="Outlook">Outlook sync</button><button data-query="VPN">VPN access</button><button data-query="password">Password reset</button></div></div><div class="hero-aside"><div class="hero-callout"><span class="callout-icon">✳</span><div class="eyebrow">NEED A HAND?</div><h3>Start with the troubleshooting assistant.</h3><p>Describe what’s happening and get pointed to a relevant guide.</p><button class="text-action" data-page="Assistant">Ask the assistant →</button></div></div></section><div class="section-head"><div><div class="eyebrow">QUICK ACCESS</div><h2>Browse by category</h2></div><button class="text-action" data-page="Categories">All categories →</button></div><div class="categories">${categories.map(c=>`<button class="category" data-category="${esc(c)}"><span class="symbol">${ico(c)}</span><b>${esc(c)}</b><small>${active().filter(a=>a.category===c).length} guides</small></button>`).join('')}</div><div class="section-head"><div><div class="eyebrow">MOST USED GUIDES</div><h2>Most used guides</h2></div><button class="text-action" data-page="Articles">Guide library →</button></div><div class="cards">${pop().map(card).join('')}</div><div class="content-columns"><section><div class="section-head"><div><div class="eyebrow">RECENTLY UPDATED</div><h2>Fresh from the library</h2></div></div><div class="cards">${recent.map(card).join('')}</div></section><aside class="side-stack"><section class="panel announcement"><div class="eyebrow">IT NOTICE · DEMO</div><h3>Keep your account secure</h3><p>IT will never ask for your password or one-time MFA code.</p><button class="text-action" data-category="Security">Browse security guides →</button></section><section class="panel quick-request"><div class="eyebrow">STILL STUCK?</div><h3>We can help.</h3><p>Send a demo support request and see how follow-up would look.</p><button class="btn" data-page="NewRequest">Submit a request →</button></section></aside></div>`}
 function articleList(){let list=matchingGuides(query).filter(a=>filter==='All'||a.category===filter);return `<div class="page-title"><div class="eyebrow">THE GUIDE LIBRARY</div><h1>Find your <em>answer.</em></h1><p>Technical guides for the systems and tools you use every day.</p></div><div class="toolbar"><label class="search-box">⌕ <input id="library-search" value="${esc(query)}" placeholder="Search guides, systems or keywords"><div class="search-suggestions" id="library-search-suggestions" role="listbox"></div></label><span>${list.length} guides</span></div><div class="filters"><button class="filter ${filter==='All'?'selected':''}" data-category="All">All guides</button>${categories.map(c=>`<button class="filter ${filter===c?'selected':''}" data-category="${esc(c)}">${esc(c)}</button>`).join('')}</div><div class="cards">${list.length?list.map(card).join(''):'<div class="empty">No guides found. Try another keyword or clear the category.</div>'}</div>`}
 function categoriesPage(){return `<div class="page-title"><div class="eyebrow">GUIDE LIBRARY</div><h1>Browse categories</h1></div><p class="page-intro">Choose a topic to explore technical guides and troubleshooting procedures.</p><div class="category-directory">${categories.map(c=>`<button class="category-tile" data-category="${esc(c)}"><span class="category-symbol">${ico(c)}</span><div><h2>${esc(c)}</h2><p>${active().filter(a=>a.category===c).length} guides · Browse common fixes and setup advice.</p></div><span class="arrow">→</span></button>`).join('')}</div>`}
-function requestFormPage(){return `<div class="page-title"><div class="eyebrow">HELP GROW THE KNOWLEDGE BASE</div><h1>Suggest a troubleshooting guide</h1><p>Share a problem and the steps that helped you. The IT team can review your suggestion for a future guide.</p></div><section class="form-card suggestion-form-card"><div class="form-intro"><span class="eyebrow">YOUR EXPERIENCE HELPS</span><h2>Turn a fix into a guide.</h2><p>Suggest a clear title, choose a category, and write the troubleshooting steps you think should be added to the knowledge base.</p><div class="response-note"><b>What happens next?</b><span>Your suggestion appears in the admin demo queue for review. It will not be published automatically.</span></div></div><form class="form request-form" id="request-form"><label>Your name<input name="name" required value="Junior Malinga"></label><label>Work email<input name="email" type="email" required value="employee@ens.demo"></label><div class="row"><label>Guide category<select name="category" required>${categoryOptions(categories[0])}</select></label><label>Guide title<input name="title" required placeholder="e.g. Fix a Teams camera that is not detected"></label></div><label>When would this guide help?<textarea name="description" required rows="3" placeholder="Briefly describe the issue or situation this guide should cover."></textarea></label><label>Suggested troubleshooting steps<textarea name="steps" required rows="6" placeholder="Write one step per line. Include what to check, what to try, and when to contact IT."></textarea></label><small class="form-hint">Frontend demo only. Suggestions are saved in this browser for admin review. Do not include passwords, MFA codes, or confidential information.</small><button class="btn">Submit guide suggestion →</button></form></section>`}
+function requestFormPage(){return `<div class="page-title"><div class="eyebrow">HELP GROW THE KNOWLEDGE BASE</div><h1>Suggest a troubleshooting guide</h1><p>Share a problem and the steps that helped you. The IT team can review your suggestion for a future guide.</p></div><section class="form-card suggestion-form-card"><div class="form-intro"><span class="eyebrow">YOUR EXPERIENCE HELPS</span><h2>Turn a fix into a guide.</h2><p>Suggest a clear title, choose a category, and write the troubleshooting steps you think should be added to the knowledge base.</p><div class="response-note"><b>What happens next?</b><span>Your suggestion appears in the admin demo queue for review. It will not be published automatically.</span></div></div><form class="form request-form" id="request-form"><label>Your name<input name="name" required value="Junior Malinga"></label><label>Work email<input name="email" type="email" required value="employee@ens.demo"></label><div class="row"><label>Guide category<select name="category" required>${categoryOptions(categories[0])}</select></label><label>Guide title<input name="title" required placeholder="e.g. Fix a Teams camera that is not detected"></label></div><label>When would this guide help?<textarea name="description" required rows="3" placeholder="Briefly describe the issue or situation this guide should cover."></textarea></label><label>Suggested troubleshooting steps<textarea name="steps" required rows="6" placeholder="Write one step per line. Include what to check, what to try, and when to contact IT."></textarea></label><small class="form-hint">Local demo only. Suggestions are saved to SQLite for admin review and are not sent to a ticketing system. Do not include passwords, MFA codes, or confidential information.</small><button class="btn">Submit guide suggestion →</button></form></section>`}
 function analyticsPage(){
-  const guides=[...active()].sort((a,b)=>actualUses(b)-actualUses(a)||a.title.localeCompare(b.title));
-  const totalUses=guides.reduce((sum,a)=>sum+actualUses(a),0);
-  const feedbackEntries=Object.entries(feedback).map(([id,value])=>({id,...(typeof value==='string'?{rating:value}:value||{})}));
-  const feedbackCount=feedbackEntries.length;
-  const helpful=feedbackEntries.filter(entry=>entry.rating==='yes').length;
-  const partlyHelpful=feedbackEntries.filter(entry=>entry.rating==='partly').length;
-  const notHelpful=feedbackEntries.filter(entry=>entry.rating==='no').length;
-  const helpfulRate=feedbackCount?Math.round(helpful/feedbackCount*100):null;
-  const openRequests=requests.filter(request=>request.status!=='Resolved').length;
-  const resolvedRequests=requests.length-openRequests;
-  const usedGuides=guides.filter(article=>actualUses(article)>0);
-  const topGuides=usedGuides.slice(0,5);
-  const maxUses=Math.max(...topGuides.map(actualUses),1);
-  const guideRows=topGuides.map(article=>`<div class="barrow"><span title="${esc(article.title)}">${esc(article.title)}</span><span class="bar" role="img" aria-label="${actualUses(article)} opens"><i style="width:${actualUses(article)/maxUses*100}%"></i></span><b>${actualUses(article)}</b></div>`).join('');
-  const categoryRows=categories.map(category=>{
-    const uses=guides.filter(article=>article.category===category).reduce((sum,article)=>sum+actualUses(article),0);
-    const share=totalUses?Math.round(uses/totalUses*100):0;
-    return `<div class="barrow"><span>${esc(category)}</span><span class="bar" role="img" aria-label="${share}% of guide opens"><i style="width:${share}%"></i></span><b>${uses}</b></div>`;
+  const report=analyticsData;
+  const totalUses=report.totalOpens;
+  const maxUses=Math.max(...report.topGuides.map(guide=>guide.opens),1);
+  const guideRows=report.topGuides.map(guide=>`<div class="barrow"><span title="${esc(guide.title)}">${esc(guide.title)}</span><span class="bar" role="img" aria-label="${guide.opens} opens"><i style="width:${guide.opens/maxUses*100}%"></i></span><b>${guide.opens}</b></div>`).join('');
+  const categoryRows=report.categoryUsage.map(category=>{
+    const share=totalUses?Math.round(category.opens/totalUses*100):0;
+    return `<div class="barrow"><span>${esc(category.category)}</span><span class="bar" role="img" aria-label="${share}% of guide opens"><i style="width:${share}%"></i></span><b>${category.opens}</b></div>`;
   }).join('');
   const ratingLabel={yes:'Helpful',partly:'Partly helpful',no:'Not helpful'};
-  const recentFeedback=feedbackEntries.sort((a,b)=>String(b.submittedAt||'').localeCompare(String(a.submittedAt||''))).slice(0,6).map(entry=>{
-    const guide=articles.find(a=>String(a.id)===entry.id);
+  const recentFeedback=report.recentFeedback.map(entry=>{
     const submitted=entry.submittedAt?new Date(entry.submittedAt):null;
     const submittedLabel=submitted&&!Number.isNaN(submitted.getTime())?submitted.toLocaleString():'';
-    return `<article class="feedback-report-item"><div><b>${esc(guide?.title||'Guide feedback')}</b><span>${esc(ratingLabel[entry.rating]||'Feedback')}${entry.reason?` · ${esc(entry.reason)}`:''}</span></div>${submittedLabel?`<time datetime="${esc(entry.submittedAt)}">${esc(submittedLabel)}</time>`:''}${entry.comment?`<p>${esc(entry.comment)}</p>`:''}</article>`;
+    return `<article class="feedback-report-item"><div><b>${esc(entry.title||'Guide feedback')}</b><span>${esc(ratingLabel[entry.rating]||'Feedback')}${entry.reason?` · ${esc(entry.reason)}`:''}</span></div>${submittedLabel?`<time datetime="${esc(entry.submittedAt)}">${esc(submittedLabel)}</time>`:''}${entry.comment?`<p>${esc(entry.comment)}</p>`:''}</article>`;
   }).join('');
-  return `<div class="analytics-heading"><div class="page-title"><div class="eyebrow">ENS REPORTING</div><h1>Analytics</h1><p>Guide usage, employee feedback, and request activity.</p></div><div class="analytics-controls"><span class="analytics-scope"><i></i> ALL TIME · THIS BROWSER</span><button class="btn analytics-export" data-action="export-analytics">↓ Export report</button></div></div><div class="analytics-metrics"><article class="metric-card"><span class="eyebrow">PUBLISHED GUIDES</span><b>${guides.length}</b><small>Across ${categories.length} categories</small></article><article class="metric-card"><span class="eyebrow">GUIDE OPENS</span><b>${totalUses.toLocaleString()}</b><small>${usedGuides.length} of ${guides.length} guides opened</small></article><article class="metric-card"><span class="eyebrow">HELPFULNESS</span><b>${helpfulRate===null?'—':`${helpfulRate}%`}</b><small>${feedbackCount?`${helpful} helpful · ${partlyHelpful} partly · ${notHelpful} not helpful`:'No feedback submitted yet'}</small></article><article class="metric-card"><span class="eyebrow">OPEN REQUESTS</span><b>${openRequests}</b><small>${resolvedRequests} resolved · browser-local queue</small></article></div><div class="analytics-grid"><section class="panel chart-panel"><div class="analytics-panel-heading"><div><div class="eyebrow">CONTENT PERFORMANCE</div><h2>Most used guides</h2></div><span class="chart-caption">TOP ${Math.min(5,usedGuides.length)}</span></div>${guideRows||'<p class="analytics-empty">Guide opens will appear here as employees browse.</p>'}</section><section class="panel chart-panel"><div class="analytics-panel-heading"><div><div class="eyebrow">GUIDE USAGE</div><h2>Opens by category</h2></div><span class="chart-caption">${totalUses.toLocaleString()} total</span></div>${categoryRows}</section></div><section class="panel feedback-report"><div class="analytics-panel-heading"><div><div class="eyebrow">EMPLOYEE FEEDBACK</div><h2>Recent guide feedback</h2></div><span class="chart-caption">${feedbackCount} response${feedbackCount===1?'':'s'}</span></div>${recentFeedback||'<p class="analytics-empty">Feedback submitted on guide pages will appear here.</p>'}</section><p class="demo-disclaimer">This report reflects activity stored in this browser only. It has no date-range history or shared reporting backend.</p>`;
+  return `<div class="analytics-heading"><div class="page-title"><div class="eyebrow">ENS REPORTING</div><h1>Analytics</h1><p>Guide usage, employee feedback, and request activity.</p></div><div class="analytics-controls"><span class="analytics-scope"><i></i> ALL TIME · LOCAL SQLITE</span><button class="btn analytics-export" data-action="export-analytics">↓ Export report</button></div></div><div class="analytics-metrics"><article class="metric-card"><span class="eyebrow">PUBLISHED GUIDES</span><b>${report.guideCount}</b><small>Across ${report.categoryUsage.length} categories</small></article><article class="metric-card"><span class="eyebrow">GUIDE OPENS</span><b>${totalUses.toLocaleString()}</b><small>${report.usedGuides} of ${report.guideCount} guides opened</small></article><article class="metric-card"><span class="eyebrow">HELPFULNESS</span><b>${report.helpfulRate===null?'—':`${report.helpfulRate}%`}</b><small>${report.feedbackCount?`${report.helpful} helpful · ${report.partly} partly · ${report.notHelpful} not helpful`:'No feedback submitted yet'}</small></article><article class="metric-card"><span class="eyebrow">OPEN REQUESTS</span><b>${report.openRequests}</b><small>${report.resolvedRequests} resolved · local SQLite</small></article></div><div class="analytics-grid"><section class="panel chart-panel"><div class="analytics-panel-heading"><div><div class="eyebrow">CONTENT PERFORMANCE</div><h2>Most used guides</h2></div><span class="chart-caption">${report.topGuides.length?`TOP ${report.topGuides.length}`:'NO OPENS YET'}</span></div>${guideRows||'<p class="analytics-empty">Guide opens will appear here as employees browse.</p>'}</section><section class="panel chart-panel"><div class="analytics-panel-heading"><div><div class="eyebrow">GUIDE USAGE</div><h2>Opens by category</h2></div><span class="chart-caption">${totalUses.toLocaleString()} total</span></div>${categoryRows}</section></div><section class="panel feedback-report"><div class="analytics-panel-heading"><div><div class="eyebrow">EMPLOYEE FEEDBACK</div><h2>Recent guide feedback</h2></div><span class="chart-caption">${report.feedbackCount} response${report.feedbackCount===1?'':'s'}</span></div>${recentFeedback||'<p class="analytics-empty">Feedback submitted on guide pages will appear here.</p>'}</section><p class="demo-disclaimer">This report reads from the local SQLite database. It currently shows all-time totals without date-range history.</p>`;
 }
 function downloadAnalyticsReport(){
   const feedbackByGuide=new Map(Object.entries(feedback).map(([id,value])=>[id,typeof value==='string'?{rating:value}:value||{}]));
@@ -184,7 +226,7 @@ function downloadAnalyticsReport(){
   toast('Analytics report downloaded');
 }
 function settingsPage(){let prefs=load('ens_preferences',{digest:true,compact:false});return `<div class="page-title"><div class="eyebrow">YOUR PREFERENCES</div><h1>Settings</h1></div><p class="page-intro">Manage preferences for this local demonstration.</p><section class="panel settings-panel"><div class="settings-row"><div><b>Weekly knowledge digest</b><p>Show a demo preference for new and recently updated guides.</p></div><label class="switch"><input type="checkbox" data-pref="digest" ${prefs.digest?'checked':''}><span></span></label></div><div class="settings-row"><div><b>Compact guide cards</b><p>Use a tighter guide list layout on supported screens.</p></div><label class="switch"><input type="checkbox" data-pref="compact" ${prefs.compact?'checked':''}><span></span></label></div><div class="settings-row motion-settings-row"><div><b>Interface animations</b><p>Choose full motion, reduced motion, or turn animations off.</p></div><label class="motion-slider"><input type="range" min="0" max="2" step="1" value="${motionLevel}" data-motion-level aria-label="Interface animation level" aria-valuetext="${motionLevels[motionLevel]}"><output data-motion-value aria-live="polite">${motionLevels[motionLevel]}</output><span class="motion-stops" aria-hidden="true"><span>Off</span><span>Reduced</span><span>Full</span></span></label></div><div class="settings-row"><div><b>Demo account</b><p>${role==='admin'?'Administrator':'Employee'} access · ${role==='admin'?'admin@ens.demo':'employee@ens.demo'}</p></div><button class="text-action" data-action="logout">Sign out →</button></div></section><p class="demo-disclaimer">Preferences are stored in local storage. No account service is connected.</p>`}
-function queuePage(){if(role!=='admin')return home();let rows=requests.map(r=>`<article class="queue-card"><div class="queue-top"><span class="request-id">${esc(r.id)}</span><span class="status-chip">${esc(r.status)}</span></div><h3>${esc(r.title)}</h3><p>${esc(r.category)} · ${r.type==='knowledge-suggestion'?'Knowledge guide suggestion':`${esc(r.priority||'Normal')} priority`}</p>${r.description?`<p class="queue-description">${esc(r.description)}</p>`:''}${r.steps?.length?`<div class="queue-suggested-steps"><b>Proposed troubleshooting steps</b><ol>${r.steps.map(step=>`<li>${esc(step)}</li>`).join('')}</ol></div>`:''}<div class="queue-actions"><label>Assign to<select data-assign="${esc(r.id)}"><option>${esc(r.assignee||'Unassigned')}</option><option>Sam Lee</option><option>Jordan Patel</option><option>Service Desk</option></select></label><label>Status<select data-status="${esc(r.id)}"><option>${esc(r.status)}</option><option>New</option><option>In progress</option><option>Waiting on employee</option><option>Resolved</option></select></label><button class="text-action" data-note="${esc(r.id)}">Add internal note</button></div></article>`).join('');return `<div class="page-title"><div class="eyebrow">ENS IT SERVICE DESK</div><h1>Request queue</h1></div><p class="page-intro">Review, assign and resolve requests created in this browser demo.</p><section class="request-queue">${rows||'<div class="empty">No demo requests yet. Employee requests will appear here.</div>'}</section><p class="demo-disclaimer">Queue actions are simulated and persist locally in this browser.</p>`}
+function queuePage(){if(role!=='admin')return home();let rows=requests.map(r=>`<article class="queue-card"><div class="queue-top"><span class="request-id">${esc(r.id)}</span><span class="status-chip">${esc(r.status)}</span></div><h3>${esc(r.title)}</h3><p>${esc(r.category)} · ${r.type==='knowledge-suggestion'?'Knowledge guide suggestion':`${esc(r.priority||'Normal')} priority`}</p>${r.description?`<p class="queue-description">${esc(r.description)}</p>`:''}${r.steps?.length?`<div class="queue-suggested-steps"><b>Proposed troubleshooting steps</b><ol>${r.steps.map(step=>`<li>${esc(step)}</li>`).join('')}</ol></div>`:''}<div class="queue-actions"><label>Assign to<select data-assign="${esc(r.id)}"><option>${esc(r.assignee||'Unassigned')}</option><option>Sam Lee</option><option>Jordan Patel</option><option>Service Desk</option></select></label><label>Status<select data-status="${esc(r.id)}"><option>${esc(r.status)}</option><option>New</option><option>In progress</option><option>Waiting on employee</option><option>Resolved</option></select></label><button class="text-action" data-note="${esc(r.id)}">Add internal note</button></div></article>`).join('');return `<div class="page-title"><div class="eyebrow">ENS IT SERVICE DESK</div><h1>Request queue</h1></div><p class="page-intro">Review, assign and resolve requests stored in the local SQLite database.</p><section class="request-queue">${rows||'<div class="empty">No demo requests yet. Employee requests will appear here.</div>'}</section><p class="demo-disclaimer">Queue updates persist in local SQLite; requests are not sent to a ticketing system.</p>`}
 function guideVideo(a){if(!/^[A-Za-z0-9_-]{11}$/.test(a.videoId||''))return '';const id=a.videoId,title=esc(a.videoTitle||'Troubleshooting video'),source=esc(a.videoSource||'YouTube'),duration=esc(a.videoDuration||'');return `<section class="guide-video" aria-label="Video walkthrough"><div class="guide-video-frame"><button class="guide-video-preview" type="button" data-play-video="${id}" data-video-title="${title} by ${source}" aria-label="Play video: ${title}"><img src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy"><span class="guide-video-duration">${duration||'VIDEO'}</span><span class="guide-video-play" aria-hidden="true">▶</span><span class="guide-video-title" aria-hidden="true">${title}</span></button></div><div class="guide-video-caption"><span>${title}${duration?` · ${duration}`:''}</span><a href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener noreferrer">Open on YouTube ↗</a></div><p class="guide-video-source">External video · ${source}. Screen details may differ from your ENS setup.</p></section>`}
 document.addEventListener('click',e=>{const button=e.target.closest('[data-play-video]');if(!button)return;const id=button.dataset.playVideo;if(!/^[A-Za-z0-9_-]{11}$/.test(id||''))throw new Error('Invalid video ID in preview');const iframe=document.createElement('iframe');iframe.src=`https://www.youtube-nocookie.com/embed/${id}?rel=0&autoplay=1`;iframe.title=button.dataset.videoTitle||'Troubleshooting video';iframe.loading='eager';iframe.referrerPolicy='strict-origin-when-cross-origin';iframe.allow='accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';iframe.allowFullscreen=true;button.replaceWith(iframe)});
 function feedbackForm(a){
@@ -195,11 +237,11 @@ function feedbackForm(a){
 }
 function detail(a){return `<div class="detail-layout detail-only"><article class="detail"><div class="eyebrow">${ico(a.category)} &nbsp; ${esc(a.category)} · ${esc(a.time)} read</div><h1>${esc(a.title)}</h1><p class="summary">${esc(a.summary)}</p>${guideVideo(a)}<div class="eyebrow" style="margin:24px 0 6px">LET’S GET THIS FIXED · ${stepsDone.size}/${a.steps.length} DONE</div><h2>Try these steps</h2>${a.steps.map((s,i)=>`<button class="step ${stepsDone.has(i)?'done':''}" data-step="${i}"><span class="n">${stepsDone.has(i)?'✓':String(i+1).padStart(2,'0')}</span><span class="words"><b>STEP ${i+1}</b><br>${esc(s)}</span></button>`).join('')}${feedbackForm(a)}</article></div>`}
 function assistant(){return `<div class="page-title"><div class="eyebrow">ENS TROUBLESHOOTING ASSISTANT</div><h1>Get help with <em>CaptENS.</em></h1><p>Describe your IT issue and find a relevant guide to try.</p></div><section class="assistant"><div class="captens-banner"><span class="captens-mark">C</span><div><b>Powered by CaptENS</b><p>This demo searches published knowledge-base guides and admin keywords locally. Live CaptENS AI and synced knowledge-base retrieval are planned for a future update.</p></div><span class="captens-status">FUTURE UPDATE</span></div><div class="chatbox" id="chat"><div class="bot-msg"><b>Hi Junior, what’s giving you trouble?</b><br>Describe the issue and I’ll look through the published guides. This demo uses local keyword matching, not CaptENS AI.</div><div class="suggestions">${['My Outlook isn’t synchronising','I can’t connect to the VPN','How do I reset my password?'].map(s=>`<button data-ask="${esc(s)}">${esc(s)}</button>`).join('')}</div><form class="compose" id="ask-form"><input id="ask-input" placeholder="Describe your IT issue…"><button class="btn">Find a guide →</button></form></div><p class="eyebrow" style="text-align:center;margin-top:15px">LIVE CAPTENS AI + KNOWLEDGE-BASE SYNC · FUTURE UPDATE</p></section>`}
-function requestPage(){let samples=[...requests,{id:'ENS-2048',title:'Access to shared project folder',category:'Account access',status:'In progress'},{id:'ENS-1982',title:'Teams camera not detected',category:'Microsoft 365',status:'Resolved'}];return `<div class="page-title"><div class="eyebrow">YOUR SUPPORT</div><h1>My <em>requests.</em></h1><p>Keep an eye on the help you’ve asked for.</p></div><button class="btn" data-action="request">＋ New request</button><div class="request-list" style="margin-top:15px">${samples.map(r=>`<div class="request-row"><b>${esc(r.title)}</b><small>${esc(r.id)} · ${esc(r.category)}</small><span>${esc(r.status)}</span></div>`).join('')}</div><p class="eyebrow" style="margin-top:12px">Demo only: confirmations live in this browser session and are not sent to a ticketing system.</p>`}
+function requestPage(){let samples=[...requests,{id:'ENS-2048',title:'Access to shared project folder',category:'Account access',status:'In progress'},{id:'ENS-1982',title:'Teams camera not detected',category:'Microsoft 365',status:'Resolved'}];return `<div class="page-title"><div class="eyebrow">YOUR SUPPORT</div><h1>My <em>requests.</em></h1><p>Keep an eye on the help you’ve asked for.</p></div><button class="btn" data-action="request">＋ New request</button><div class="request-list" style="margin-top:15px">${samples.map(r=>`<div class="request-row"><b>${esc(r.title)}</b><small>${esc(r.id)} · ${esc(r.category)}</small><span>${esc(r.status)}</span></div>`).join('')}</div><p class="eyebrow" style="margin-top:12px">Demo requests are stored in local SQLite and are not sent to a ticketing system.</p>`}
 function admin(){
   const rows=articles.map(a=>`<div class="manage-row"><div class="manage-title"><b>${esc(a.title)}${a.archived?' <em>Archived</em>':''}</b><small>${esc(a.category)} · ${esc(a.updated||'Knowledge guide')} · ${a.videoId?'Video ready':'No video'} · ${keywordList(a).length} search keywords</small></div><button data-edit="${a.id}">Edit</button><button data-archive="${a.id}">${a.archived?'Restore':'Archive'}</button></div>`).join('');
   const categoryRows=categories.map(category=>`<div class="admin-category-item"><b>${esc(category)}</b><span>${active().filter(a=>a.category===category).length} guides</span></div>`).join('');
-  return `<div class="page-title"><div class="eyebrow">ENS IT · CONTENT MANAGEMENT</div><h1>Administration</h1></div><p class="page-intro">Keep technical procedures accurate, current, and easy to find.</p><div class="admin-shortcuts"><button class="admin-shortcut" data-action="new-article"><span class="shortcut-symbol">＋</span><b>Create a guide</b><small>Add technical steps, search keywords, and an optional YouTube video link.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-action="new-category"><span class="shortcut-symbol">◫</span><b>Add a category</b><small>Create a category on its own, without publishing a guide.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-page="Queue"><span class="shortcut-symbol">▤</span><b>Request queue</b><small>Assign and update local demo requests.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-page="Analytics"><span class="shortcut-symbol">↗</span><b>View analytics</b><small>Review guide usage and detailed feedback.</small><span class="arrow">→</span></button></div><section class="admin-panel admin-category-panel"><div class="panel-heading"><div><div class="eyebrow">KNOWLEDGE ORGANISATION</div><h2>Manage categories</h2></div><button class="btn" data-action="new-category">＋ Add category</button></div><div class="admin-category-list">${categoryRows}</div><p class="demo-disclaimer">Create categories independently here; they’ll appear in filters and the guide editor.</p></section><section class="admin-panel"><div class="panel-heading"><div><div class="eyebrow">GUIDE LIBRARY</div><h2>Manage guides</h2></div><button class="btn" data-action="new-article">＋ New guide</button></div><div class="admin-library">${rows}</div><p class="demo-disclaimer">Guide edits, video links, and keywords are stored in this browser only.</p></section>`;
+  return `<div class="page-title"><div class="eyebrow">ENS IT · CONTENT MANAGEMENT</div><h1>Administration</h1></div><p class="page-intro">Keep technical procedures accurate, current, and easy to find.</p><div class="admin-shortcuts"><button class="admin-shortcut" data-action="new-article"><span class="shortcut-symbol">＋</span><b>Create a guide</b><small>Add technical steps, search keywords, and an optional YouTube video link.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-action="new-category"><span class="shortcut-symbol">◫</span><b>Add a category</b><small>Create a category on its own, without publishing a guide.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-page="Queue"><span class="shortcut-symbol">▤</span><b>Request queue</b><small>Assign and update local demo requests.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-page="Analytics"><span class="shortcut-symbol">↗</span><b>View analytics</b><small>Review guide usage and detailed feedback.</small><span class="arrow">→</span></button></div><section class="admin-panel admin-category-panel"><div class="panel-heading"><div><div class="eyebrow">KNOWLEDGE ORGANISATION</div><h2>Manage categories</h2></div><button class="btn" data-action="new-category">＋ Add category</button></div><div class="admin-category-list">${categoryRows}</div><p class="demo-disclaimer">Categories are stored in local SQLite and available to filters and the guide editor.</p></section><section class="admin-panel"><div class="panel-heading"><div><div class="eyebrow">GUIDE LIBRARY</div><h2>Manage guides</h2></div><button class="btn" data-action="new-article">＋ New guide</button></div><div class="admin-library">${rows}</div><p class="demo-disclaimer">Guide edits, video links, and keywords are stored in the local SQLite database.</p></section>`;
 }
 function loginView(){return `<section class="login-screen"><div class="login-brand"><div class="login-top"><span>ENS</span><span>SIGN IN</span></div><div class="login-center"><div class="ens-word"><span class="ens-highlight">ENS</span>ight</div><div class="login-product-name">IT Knowledge Hub</div><div class="yellow-rule"></div><div class="tagline">TECHNOLOGY. SUPPORT. MADE SIMPLE.</div><p>Trusted workplace technology answers, clear troubleshooting guides and a direct line to IT support — all in one place.</p></div><div class="login-foot"><span>ENSIGHT · IT KNOWLEDGE HUB</span><span>© 2026 ENS</span></div></div><div class="login-yellow"><section class="login-card"><div class="welcome-label">— &nbsp; WELCOME</div><h1>Sign in to ENSight</h1><p>Access ENSight’s knowledge and support portal.</p><button class="microsoft-btn" data-action="signin"><span class="ms-logo"><i></i><i></i><i></i><i></i></span>Sign in with Microsoft</button><div class="demo-note">DEMO EXPERIENCE · NO REAL MICROSOFT ACCOUNT REQUIRED</div></section></div></section>`}
 let renderedViewKey='';
@@ -269,10 +311,11 @@ function openModal(type,a){
   }
   document.querySelector('#modal-root').innerHTML=`<div class="modal-back"><div class="modal">${body}</div></div>`;
 }
-document.addEventListener('click',e=>{
+document.addEventListener('click',async e=>{
   const t=e.target.closest('button,[data-page]');
   if(!t)return;
   if(t.dataset.action==='back'){navigateBack();return}
+  if(t.dataset.action==='retry-database'){initializeDatabase();return}
   if(t.dataset.action==='export-analytics'){
     if(role!=='admin'){toast('Administrator demo access only');return}
     downloadAnalyticsReport();return
@@ -288,7 +331,7 @@ document.addEventListener('click',e=>{
   if(t.dataset.category){navigateTo('Articles',{nextFilter:t.dataset.category});return}
   if(t.dataset.open){
     navigationHistory.push(routeState());current=active().find(a=>String(a.id)===t.dataset.open);
-    if(current){usage[current.id]=actualUses(current)+1;localStorage.setItem('enshub_usage',JSON.stringify(usage));stepsDone=new Set()}
+    if(current){try{await recordGuideOpen(current.id)}catch(error){reportDatabaseError(error)}stepsDone=new Set()}
     render();return
   }
   if(t.dataset.step!==undefined){let n=Number(t.dataset.step);stepsDone.has(n)?stepsDone.delete(n):stepsDone.add(n);render();return}
@@ -308,12 +351,18 @@ document.addEventListener('click',e=>{
     let el=document.createElement('div');el.id='profile-menu';el.className='profile-menu';el.innerHTML=`<b>${role==='admin'?'Administrator':'Employee'} demo</b><span>${role==='admin'?'admin@ens.demo':'employee@ens.demo'}</span><button data-page="Settings">Account settings</button><button data-action="logout">Sign out</button>`;t.parentElement.append(el);return
   }
   if(t.dataset.note){let note=prompt('Add an internal demo note:');if(note)toast(`Internal note added to ${t.dataset.note} (demo only)`);return}
-  if(t.dataset.feedback){feedback[t.dataset.id]=t.dataset.feedback;localStorage.setItem('ens_feedback',JSON.stringify(feedback));t.closest('.article-feedback').innerHTML='<b>Thank you for your feedback.</b><span>Your response helps improve the demo knowledge base.</span>';return}
+  if(t.dataset.feedback){
+    const id=String(t.dataset.id),previous=feedback[id];feedback[id]=t.dataset.feedback;
+    if(!await persistDatabaseChanges(()=>{if(previous===undefined)delete feedback[id];else feedback[id]=previous}))return;
+    t.closest('.article-feedback').innerHTML='<b>Thank you for your feedback.</b><span>Your response helps improve the demo knowledge base.</span>';return
+  }
   if(t.dataset.edit){if(role!=='admin'){toast('Administrator demo access only');return}openModal('article',articles.find(a=>String(a.id)===t.dataset.edit));return}
   if(t.dataset.archive){
     if(role!=='admin'){toast('Administrator demo access only');return}
     let a=articles.find(x=>String(x.id)===t.dataset.archive);if(!a){toast('Guide not found');return}
-    a.archived=!a.archived;localStorage.setItem('enshub_articles',JSON.stringify(articles));render();toast(a.archived?'Guide archived':'Guide restored');return
+    a.archived=!a.archived;
+    if(!await persistDatabaseChanges(()=>{a.archived=!a.archived})){render();return}
+    render();toast(a.archived?'Guide archived':'Guide restored');return
   }
   if(t.hasAttribute('data-close'))document.querySelector('#modal-root').innerHTML='';
 });
@@ -330,22 +379,36 @@ document.addEventListener('input',e=>{
   refreshSearchSuggestions()
 });
 document.addEventListener('focusin',e=>{if(['global-search','hero-search','library-search'].includes(e.target.id))refreshSearchSuggestions()});
-document.addEventListener('change',e=>{if(e.target.dataset.pref){let prefs=load('ens_preferences',{digest:true,compact:false});prefs[e.target.dataset.pref]=e.target.checked;localStorage.setItem('ens_preferences',JSON.stringify(prefs));toast('Preference saved for this demo')}if(e.target.dataset.status||e.target.dataset.assign){let id=e.target.dataset.status||e.target.dataset.assign,r=requests.find(x=>x.id===id);if(!r){toast('Create a demo request first to use queue actions');return}if(e.target.dataset.status)r.status=e.target.value;else r.assignee=e.target.value;localStorage.setItem('ens_requests',JSON.stringify(requests));toast('Queue updated in this browser')}});
-document.addEventListener('submit',e=>{
+document.addEventListener('change',async e=>{
+  if(e.target.dataset.pref){let prefs=load('ens_preferences',{digest:true,compact:false});prefs[e.target.dataset.pref]=e.target.checked;localStorage.setItem('ens_preferences',JSON.stringify(prefs));toast('Preference saved for this demo')}
+  if(e.target.dataset.status||e.target.dataset.assign){
+    const id=e.target.dataset.status||e.target.dataset.assign,request=requests.find(item=>item.id===id);
+    if(!request){toast('Create a demo request first to use queue actions');return}
+    const key=e.target.dataset.status?'status':'assignee',previous=request[key];request[key]=e.target.value;
+    if(!await persistDatabaseChanges(()=>{request[key]=previous}))return;
+    render();
+    toast('Queue updated in local SQLite')
+  }
+});
+document.addEventListener('submit',async e=>{
   if(e.target.id==='ask-form'){e.preventDefault();let text=document.querySelector('#ask-input').value.trim();if(text)ask(text)}
   if(e.target.id==='support-request-form'){e.preventDefault();toast('This demo does not submit or save support requests')}
   if(e.target.id==='request-form'){
     e.preventDefault();
     const f=new FormData(e.target),id=`ENS-GUIDE-${Date.now().toString().slice(-5)}`,steps=String(f.get('steps')||'').split('\n').map(x=>x.trim()).filter(Boolean);
-    requests.unshift({id,type:'knowledge-suggestion',title:String(f.get('title')||'Knowledge guide suggestion').trim(),category:f.get('category'),description:String(f.get('description')||'').trim(),steps,submittedBy:f.get('name')||'Demo employee',email:f.get('email')||'',status:'New',assignee:'Unassigned',updated:'Just now'});
-    localStorage.setItem('ens_requests',JSON.stringify(requests));document.querySelector('#modal-root').innerHTML='';navigateTo('Requests');toast(`Guide suggestion ${id} saved in this demo`);
+    const previous=requests;
+    requests=[{id,type:'knowledge-suggestion',title:String(f.get('title')||'Knowledge guide suggestion').trim(),category:f.get('category'),description:String(f.get('description')||'').trim(),steps,submittedBy:f.get('name')||'Demo employee',email:f.get('email')||'',status:'New',assignee:'Unassigned',updated:'Just now'},...requests];
+    if(!await persistDatabaseChanges(()=>{requests=previous}))return;
+    document.querySelector('#modal-root').innerHTML='';navigateTo('Requests');toast(`Guide suggestion ${id} saved in local SQLite`);
   }
   if(e.target.id==='guide-feedback-form'){
     e.preventDefault();
     const f=new FormData(e.target),rating=String(f.get('rating')||'');
     if(!['yes','partly','no'].includes(rating)){toast('Choose a feedback rating before submitting');return}
-    feedback[e.target.dataset.id]={rating,reason:String(f.get('reason')||''),comment:String(f.get('comment')||'').trim(),submittedAt:new Date().toISOString()};
-    localStorage.setItem('ens_feedback',JSON.stringify(feedback));render();toast('Feedback saved for this guide');
+    const id=String(e.target.dataset.id),previous=feedback[id];
+    feedback[id]={rating,reason:String(f.get('reason')||''),comment:String(f.get('comment')||'').trim(),submittedAt:new Date().toISOString()};
+    if(!await persistDatabaseChanges(()=>{if(previous===undefined)delete feedback[id];else feedback[id]=previous}))return;
+    render();toast('Feedback saved to local SQLite');
   }
   if(e.target.id==='category-form'){
     e.preventDefault();
@@ -353,7 +416,9 @@ document.addEventListener('submit',e=>{
     const category=String(new FormData(e.target).get('category')||'').trim();
     if(!category){toast('Enter a category name');return}
     if(categories.some(existing=>existing.toLocaleLowerCase()===category.toLocaleLowerCase())){toast('That category already exists');return}
-    categories.push(category);localStorage.setItem('ens_categories',JSON.stringify(categories));document.querySelector('#modal-root').innerHTML='';page='Admin';render();toast(`Category “${category}” added`);
+    categories.push(category);
+    if(!await persistDatabaseChanges(()=>{categories.pop()}))return;
+    document.querySelector('#modal-root').innerHTML='';page='Admin';render();toast(`Category “${category}” added`);
   }
   if(e.target.id==='article-form'){
     e.preventDefault();
@@ -362,10 +427,11 @@ document.addEventListener('submit',e=>{
     if(!title||!String(f.get('summary')||'').trim()||!steps.length){toast('Add a title, summary, and at least one troubleshooting step');return}
     if(!categories.includes(category)){toast('Choose a valid guide category');return}
     if(videoId===null){toast('Enter a valid YouTube URL or 11-character video ID');return}
-    const isEditing=Boolean(editing),data={title,category,topic:String(f.get('topic')||'').trim(),summary:String(f.get('summary')||'').trim(),steps,keywords:parseKeywords(f.get('keywords')),videoId,videoTitle:videoId?String(f.get('videoTitle')||'').trim()||title:'',videoSource:videoId?String(f.get('videoSource')||'').trim()||'YouTube':'',videoDuration:videoId?String(f.get('videoDuration')||'').trim():'',time:editing?.time||'3 min',updated:'Just now',views:editing?.views||0};
-    if(isEditing)articles=articles.map(a=>String(a.id)===String(editing.id)?{...a,...data}:a);else articles.unshift({...data,id:Date.now()});
-    localStorage.setItem('enshub_articles',JSON.stringify(articles));editing=null;document.querySelector('#modal-root').innerHTML='';page='Admin';render();toast(isEditing?'Guide updated':'Guide created');
+    const isEditing=Boolean(editing),previous=articles,data={title,category,topic:String(f.get('topic')||'').trim(),summary:String(f.get('summary')||'').trim(),steps,keywords:parseKeywords(f.get('keywords')),videoId,videoTitle:videoId?String(f.get('videoTitle')||'').trim()||title:'',videoSource:videoId?String(f.get('videoSource')||'').trim()||'YouTube':'',videoDuration:videoId?String(f.get('videoDuration')||'').trim():'',time:editing?.time||'3 min',updated:'Just now',views:editing?.views||0};
+    if(isEditing)articles=articles.map(a=>String(a.id)===String(editing.id)?{...a,...data}:a);else articles=[{...data,id:Date.now()},...articles];
+    if(!await persistDatabaseChanges(()=>{articles=previous}))return;
+    editing=null;document.querySelector('#modal-root').innerHTML='';page='Admin';render();toast(isEditing?'Guide updated':'Guide created');
   }
 });
 function ask(text){let words=text.toLowerCase().split(/\W+/).filter(w=>w.length>3);let found=active().map(a=>({...a,score:words.filter(w=>searchableText(a).includes(w)).length})).filter(a=>a.score).sort((a,b)=>b.score-a.score).slice(0,3);let chat=document.querySelector('#chat');if(!chat)return;let matches=found.length?found.map(a=>`<button class="card" style="width:100%;min-height:0;margin-top:8px" data-open="${a.id}"><b>${esc(a.title)}</b><br><small>${esc(a.category)} · ${esc(a.time)} read</small></button>`).join(''):'<p>No close match in the demo guides. Try another description or contact IT.';chat.insertAdjacentHTML('beforeend',`<div class="msg-user">${esc(text)}</div><div class="bot-msg">I found a few guides that may help. Start with the closest match.${matches}</div>`);document.querySelector('#ask-input').value=''}
-document.querySelectorAll('[data-page]').forEach(()=>{});document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();document.querySelector('#global-search').focus()}});if(role)page=role==='admin'?'Admin':'Home';render();
+document.querySelectorAll('[data-page]').forEach(()=>{});document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();document.querySelector('#global-search').focus()}});initializeDatabase();
