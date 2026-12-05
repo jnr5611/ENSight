@@ -213,8 +213,15 @@ body.app-mode .admin-category-item{display:flex;align-items:center;justify-conte
 body.app-mode .admin-category-item b{font-size:12px}
 body.app-mode .admin-category-item span{flex:none;color:#77746b;font-size:11px}
 body.app-mode .editor-video-fields{display:grid;gap:12px;margin:2px 0 4px;padding:15px;border:1px solid #e8e4d8;border-radius:10px;background:#fffef9}
+body.app-mode .request-video-fields{display:grid;gap:12px;margin:2px 0 4px;padding:15px;border:1px solid #e8e4d8;border-radius:10px;background:#fffef9}
 body.app-mode .editor-video-fields>.eyebrow{margin-bottom:0}
 body.app-mode .editor-video-fields .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+body.app-mode .request-video-fields>.eyebrow{margin-bottom:0}
+body.app-mode .request-video-fields .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+body.app-mode .queue-video-suggestion{margin-top:12px;padding:13px 15px;border:1px solid #e8e4d6;border-radius:9px;background:#fffef9;color:#49463d;font-size:12px}
+body.app-mode .queue-video-suggestion p{margin:6px 0;color:#666052}
+body.app-mode .queue-video-suggestion a{color:#665a1c;font-weight:600}
+body.app-mode .request-video-detail{margin:6px 0 0;color:#666052;font-size:11px}
 body.app-mode .feedback-ratings{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 body.app-mode .feedback-rating{display:flex;align-items:center;gap:7px;min-height:40px;padding:8px 11px;border:1px solid #e4e0d5;border-radius:8px;background:#fffefa;color:#49463d;font-size:12px;cursor:pointer}
 body.app-mode .feedback-rating:has(input:checked){border-color:#b69d45;background:#fff9d8;color:#29271e}
@@ -231,6 +238,8 @@ body.app-mode .feedback-report-item p{margin:8px 0 0;color:#49463d;font-size:12p
 @media(max-width:680px){
   body.app-mode .editor-video-fields{padding:12px}
   body.app-mode .editor-video-fields .row{grid-template-columns:1fr}
+  body.app-mode .request-video-fields{padding:12px}
+  body.app-mode .request-video-fields .row{grid-template-columns:1fr}
   body.app-mode .feedback-ratings{flex-direction:column;align-items:stretch}
 }
 body.app-mode .admin-shortcuts{grid-template-columns:repeat(auto-fit,minmax(205px,1fr))}

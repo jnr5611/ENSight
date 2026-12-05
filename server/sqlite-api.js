@@ -88,6 +88,10 @@ function createDatabase(){
       category TEXT NOT NULL DEFAULT '',
       description TEXT NOT NULL DEFAULT '',
       steps_json TEXT NOT NULL DEFAULT '[]',
+      video_id TEXT NOT NULL DEFAULT '',
+      video_title TEXT NOT NULL DEFAULT '',
+      video_source TEXT NOT NULL DEFAULT '',
+      video_duration TEXT NOT NULL DEFAULT '',
       submitted_by TEXT NOT NULL DEFAULT '',
       email TEXT NOT NULL DEFAULT '',
       priority TEXT NOT NULL DEFAULT 'Normal',
@@ -100,6 +104,10 @@ function createDatabase(){
       value TEXT NOT NULL
     );
   `);
+  const requestColumns=new Set(db.prepare('PRAGMA table_info(requests)').all().map(column=>column.name));
+  for(const [name,definition] of Object.entries({video_id:"TEXT NOT NULL DEFAULT ''",video_title:"TEXT NOT NULL DEFAULT ''",video_source:"TEXT NOT NULL DEFAULT ''",video_duration:"TEXT NOT NULL DEFAULT ''"})){
+    if(!requestColumns.has(name))db.exec(`ALTER TABLE requests ADD COLUMN ${name} ${definition}`);
+  }
   return db;
 }
 function ensureCategory(db,value){
@@ -123,10 +131,12 @@ function upsertGuide(db,value){
 function upsertRequest(db,value){
   if(!value||typeof value!=='object'||Array.isArray(value))throw httpError(400,'Request must be an object');
   const id=text(value.id,'Request ID',{required:true,max:100});
-  db.prepare(`INSERT INTO requests(id,type,title,category,description,steps_json,submitted_by,email,priority,status,assignee,updated)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(id) DO UPDATE SET type=excluded.type,title=excluded.title,category=excluded.category,description=excluded.description,steps_json=excluded.steps_json,submitted_by=excluded.submitted_by,email=excluded.email,priority=excluded.priority,status=excluded.status,assignee=excluded.assignee,updated=excluded.updated`)
-    .run(id,text(value.type||'support','Request type',{max:80}),text(value.title,'Request title',{required:true,max:240}),text(value.category,'Request category',{max:100}),text(value.description,'Request description',{max:4000}),JSON.stringify(arrayOfText(value.steps,'Request steps',{maxItems:100,maxLength:2000})),text(value.submittedBy,'Submitter',{max:160}),text(value.email,'Email',{max:254}),text(value.priority||'Normal','Priority',{max:40}),text(value.status||'New','Status',{max:60}),text(value.assignee||'Unassigned','Assignee',{max:160}),text(value.updated,'Updated label',{max:80}));
+  const videoId=text(value.videoId,'Video ID',{max:11});
+  if(videoId&&!/^[A-Za-z0-9_-]{11}$/.test(videoId))throw httpError(400,'Video ID is invalid');
+  db.prepare(`INSERT INTO requests(id,type,title,category,description,steps_json,video_id,video_title,video_source,video_duration,submitted_by,email,priority,status,assignee,updated)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET type=excluded.type,title=excluded.title,category=excluded.category,description=excluded.description,steps_json=excluded.steps_json,video_id=excluded.video_id,video_title=excluded.video_title,video_source=excluded.video_source,video_duration=excluded.video_duration,submitted_by=excluded.submitted_by,email=excluded.email,priority=excluded.priority,status=excluded.status,assignee=excluded.assignee,updated=excluded.updated`)
+    .run(id,text(value.type||'support','Request type',{max:80}),text(value.title,'Request title',{required:true,max:240}),text(value.category,'Request category',{max:100}),text(value.description,'Request description',{max:4000}),JSON.stringify(arrayOfText(value.steps,'Request steps',{maxItems:100,maxLength:2000})),videoId,text(value.videoTitle,'Video title',{max:240}),text(value.videoSource,'Video source',{max:160}),text(value.videoDuration,'Video duration',{max:40}),text(value.submittedBy,'Submitter',{max:160}),text(value.email,'Email',{max:254}),text(value.priority||'Normal','Priority',{max:40}),text(value.status||'New','Status',{max:60}),text(value.assignee||'Unassigned','Assignee',{max:160}),text(value.updated,'Updated label',{max:80}));
 }
 function upsertFeedback(db,id,value){
   const guideId=text(id,'Guide ID',{required:true,max:100});
@@ -191,9 +201,11 @@ function readState(db){
   }));
   const usage=Object.fromEntries(db.prepare('SELECT guide_id,opens FROM guide_usage').all().map(row=>[row.guide_id,row.opens]));
   const feedback=Object.fromEntries(db.prepare('SELECT guide_id,rating,reason,comment,submitted_at FROM guide_feedback').all().map(row=>[row.guide_id,{rating:row.rating,reason:row.reason,comment:row.comment,submittedAt:row.submitted_at}]));
-  const requests=db.prepare(`SELECT id,type,title,category,description,steps_json,submitted_by,email,priority,status,assignee,updated FROM requests ORDER BY rowid DESC`).all().map(row=>({
+  const requests=db.prepare(`SELECT id,type,title,category,description,steps_json,video_id,video_title,video_source,video_duration,submitted_by,email,priority,status,assignee,updated FROM requests ORDER BY rowid DESC`).all().map(row=>({
     id:row.id,type:row.type,title:row.title,category:row.category,description:row.description,
-    steps:parseJSON(row.steps_json,[]),submittedBy:row.submitted_by,email:row.email,priority:row.priority,
+    steps:parseJSON(row.steps_json,[]),videoId:row.video_id,videoTitle:row.video_title,
+    videoSource:row.video_source,videoDuration:row.video_duration,
+    submittedBy:row.submitted_by,email:row.email,priority:row.priority,
     status:row.status,assignee:row.assignee,updated:row.updated
   }));
   return {categories,articles,usage,feedback,requests,analytics:analytics(db),initialized:articles.length>0,migrationComplete:metadata(db,'browser_storage_migrated')==='1'};
