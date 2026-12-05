@@ -316,3 +316,9 @@ body.app-mode .request-disclaimer{max-width:980px;margin:15px 0 0;color:var(--en
   body.app-mode .analytics-heading{align-items:flex-start;flex-direction:column;gap:13px}
   body.app-mode .analytics-controls{width:100%;justify-content:space-between}
 }
+body.app-mode.compact-guides .cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:10px}
+body.app-mode.compact-guides .content-columns .cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr))}
+body.app-mode.compact-guides .card{min-height:140px;padding:13px}
+body.app-mode.compact-guides .card h3{font-size:15px}
+body.app-mode.compact-guides .card p{font-size:12px;line-height:1.5}
+body.app-mode.compact-guides .card-foot{font-size:10px}
