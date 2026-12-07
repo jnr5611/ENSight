@@ -180,14 +180,25 @@ body.login-mode .microsoft-btn:hover{transform:translateY(-2px);border-color:#c8
 body.login-mode .demo-note{color:#898578}
 body.login-mode .yellow-rule{background:#d7c15d}
 body.login-mode .login-top span:first-child{color:#ead77b}
-body.login-mode .login-brand{background-image:linear-gradient(90deg,#090a08f2 0%,#090a08d9 48%,#090a08ba 78%,#090a08b8 100%),url('https://images.pexels.com/photos/8204360/pexels-photo-8204360.jpeg?auto=compress&cs=tinysrgb&w=1800');background-position:center;background-size:cover;background-repeat:no-repeat}
-@media(max-width:760px){body.login-mode .login-brand{background-image:linear-gradient(90deg,#090a08f2 0%,#090a08e8 64%,#090a08c9 100%),url('https://images.pexels.com/photos/8204360/pexels-photo-8204360.jpeg?auto=compress&cs=tinysrgb&w=1800')}}
+body.login-mode .login-brand{background:#10120f;background-image:none}
 body.login-mode .ens-word .ens-highlight{font:inherit;letter-spacing:inherit;color:#f5df35}
 body.app-mode .nav.active span{background:transparent;box-shadow:none}
 body.app-mode .motion-slider{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 12px;width:min(270px,48%);flex:none}
 body.app-mode .motion-slider input[type=range]{grid-column:1;grid-row:1;width:100%;margin:0;accent-color:#b69d45;cursor:pointer}
 body.app-mode .motion-slider output{grid-column:2;grid-row:1/3;min-width:60px;color:#29271e;font-size:12px;font-weight:650;text-align:right}
 body.app-mode .motion-stops{grid-column:1;display:flex;justify-content:space-between;color:#777363;font-size:10px}
+body.login-mode .login-brand::before{position:absolute;inset:0;z-index:1;content:"";background:linear-gradient(90deg,#090a08a8 0%,#090a0878 48%,#090a086b 78%,#090a0875 100%);pointer-events:none}
+body.login-mode .login-slides{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+body.login-mode .login-slide{position:absolute;inset:0;background-position:center;background-size:cover;background-repeat:no-repeat;opacity:0;animation:login-slide-fade 60s ease-in-out infinite}
+body.login-mode .login-slide:nth-child(1){background-image:url('https://images.pexels.com/photos/159720/justice-law-case-hearing-159720.jpeg?auto=compress&cs=tinysrgb&w=1800');animation-delay:0s}
+body.login-mode .login-slide:nth-child(2){background-image:url('https://images.pexels.com/photos/16603615/pexels-photo-16603615.jpeg?auto=compress&cs=tinysrgb&w=1800');animation-delay:12s}
+body.login-mode .login-slide:nth-child(3){background-image:url('https://images.pexels.com/photos/6077665/pexels-photo-6077665.jpeg?auto=compress&cs=tinysrgb&w=1800');animation-delay:24s}
+body.login-mode .login-slide:nth-child(4){background-image:url('https://images.pexels.com/photos/37730212/pexels-photo-37730212.jpeg?auto=compress&cs=tinysrgb&w=1800');animation-delay:36s}
+body.login-mode .login-slide:nth-child(5){background-image:url('https://images.pexels.com/photos/8875503/pexels-photo-8875503.jpeg?auto=compress&cs=tinysrgb&w=1800');animation-delay:48s}
+body.login-mode .login-brand>*:not(.login-slides){position:relative;z-index:2}
+@keyframes login-slide-fade{0%,22%,100%{opacity:0}2%,20%{opacity:1}}
+@media(max-width:760px){body.login-mode .login-brand::before{background:linear-gradient(90deg,#090a08b5 0%,#090a088f 64%,#090a087b 100%)}}
+@media(prefers-reduced-motion:reduce){body.login-mode .login-slide{animation:none;opacity:0}body.login-mode .login-slide:first-child{opacity:1}}
 body.app-mode .motion-slider input:focus-visible{outline:3px solid #b69d45;outline-offset:3px}
 @media(max-width:680px){body.app-mode .motion-settings-row{flex-direction:column;gap:12px}body.app-mode .motion-slider{width:100%;max-width:320px}}
 body.motion-reduced *,body.motion-reduced *::before,body.motion-reduced *::after{animation-duration:250ms!important;animation-delay:0ms!important;transition-duration:120ms!important}
@@ -195,6 +206,8 @@ body.motion-reduced .card:hover{animation:none!important;transition-delay:0ms!im
 @media(prefers-reduced-motion:reduce){body.app-mode .card:hover{animation:none!important;transition-delay:0ms!important}}
 body.motion-off,body.motion-off *{scroll-behavior:auto!important}
 body.motion-off *,body.motion-off *::before,body.motion-off *::after{animation:none!important;transition:none!important}
+body.motion-reduced.login-mode .login-slide,body.motion-off.login-mode .login-slide{animation:none!important;opacity:0!important}
+body.motion-reduced.login-mode .login-slide:first-child,body.motion-off.login-mode .login-slide:first-child{opacity:1!important}
 body.app-mode .guide-video{margin:24px 0 28px}
 body.app-mode .guide-video-frame{width:100%;aspect-ratio:16/9;overflow:hidden;border:1px solid #e8e5dc;border-radius:14px;background:#111;box-shadow:0 6px 20px #17171712}
 body.app-mode .guide-video-frame iframe{display:block;width:100%;height:100%;border:0}
