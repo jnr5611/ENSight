@@ -93,6 +93,7 @@ async function initializeDatabase(){
       state=await databaseRequest('/api/migrate',{method:'POST',body:legacyDatabaseState()});
       for(const key of ['ens_categories','enshub_articles','enshub_usage','ens_requests','ens_feedback'])localStorage.removeItem(key)
     }
+    state=await databaseRequest('/api/guide-review-samples',{method:'POST'});
     applyDatabaseState(state);
     if(role)page=role==='admin'?'Admin':'Home';
     render()
@@ -282,7 +283,35 @@ function settingsPage(){
   const prefs=load('ens_preferences',{digest:true,compact:false});
   return `<div class="page-title"><div class="eyebrow">YOUR PREFERENCES</div><h1>Settings</h1></div><p class="page-intro">Manage preferences for this local demonstration.</p><section class="panel settings-panel"><div class="settings-row"><div><b>Weekly knowledge digest</b><p>Show an in-app roundup of new or updated guides every 7 days when you return. No email is sent.</p></div><label class="switch"><input type="checkbox" data-pref="digest" ${prefs.digest?'checked':''}><span></span></label></div><div class="settings-row"><div><b>Compact guide cards</b><p>Show more guide cards at once with a tighter layout.</p></div><label class="switch"><input type="checkbox" data-pref="compact" ${prefs.compact?'checked':''}><span></span></label></div><div class="settings-row motion-settings-row"><div><b>Interface animations</b><p>Choose full motion, reduced motion, or turn animations off.</p></div><label class="motion-slider"><input type="range" min="0" max="2" step="1" value="${motionLevel}" data-motion-level aria-label="Interface animation level" aria-valuetext="${motionLevels[motionLevel]}"><output data-motion-value aria-live="polite">${motionLevels[motionLevel]}</output><span class="motion-stops" aria-hidden="true"><span>Off</span><span>Reduced</span><span>Full</span></span></label></div><div class="settings-row"><div><b>Demo account</b><p>${role==='admin'?'Administrator':'Employee'} access · ${role==='admin'?'admin@ens.demo':'employee@ens.demo'}</p></div><button class="text-action" data-action="logout">Sign out →</button></div></section><p class="demo-disclaimer">Preferences are stored in local storage. No account service is connected.</p>`
 }
-function queuePage(){if(role!=='admin')return home();let rows=requests.map(r=>`<article class="queue-card"><div class="queue-top"><span class="request-id">${esc(r.id)}</span><span class="status-chip">${esc(r.status)}</span></div><h3>${esc(r.title)}</h3><p>${esc(r.category)} · ${r.type==='knowledge-suggestion'?'Knowledge guide suggestion':`${esc(r.priority||'Normal')} priority`}</p>${r.description?`<p class="queue-description">${esc(r.description)}</p>`:''}${r.steps?.length?`<div class="queue-suggested-steps"><b>Proposed troubleshooting steps</b><ol>${r.steps.map(step=>`<li>${esc(step)}</li>`).join('')}</ol></div>`:''}${r.videoId?`<div class="queue-video-suggestion"><b>Suggested video</b><p>${esc(r.videoTitle||'YouTube video')} · ${esc(r.videoSource||'YouTube')}${r.videoDuration?` · ${esc(r.videoDuration)}`:''}</p><a href="https://www.youtube.com/watch?v=${encodeURIComponent(r.videoId)}" target="_blank" rel="noopener noreferrer">Review video ↗</a></div>`:''}<div class="queue-actions"><label>Assign to<select data-assign="${esc(r.id)}"><option>${esc(r.assignee||'Unassigned')}</option><option>Sam Lee</option><option>Jordan Patel</option><option>Service Desk</option></select></label><label>Status<select data-status="${esc(r.id)}"><option>${esc(r.status)}</option><option>New</option><option>In progress</option><option>Waiting on employee</option><option>Resolved</option></select></label><button class="text-action" data-note="${esc(r.id)}">Add internal note</button></div></article>`).join('');return `<div class="page-title"><div class="eyebrow">ENS IT SERVICE DESK</div><h1>Request queue</h1></div><p class="page-intro">Review complete guide suggestions, including videos, before publishing.</p><section class="request-queue">${rows||'<div class="empty">No demo requests yet. Employee requests will appear here.</div>'}</section><p class="demo-disclaimer">Queue updates persist in local SQLite; requests are not sent to a ticketing system.</p>`}
+function publishedGuidesForSuggestion(request){
+  if(request.publishedGuideId){
+    const linked=articles.find(article=>String(article.id)===String(request.publishedGuideId));
+    return linked?[linked]:[]
+  }
+  if(request.status!=='Approved')return [];
+  return articles.filter(article=>article.title===request.title&&article.category===request.category&&article.summary===request.description&&JSON.stringify(article.steps||[])===JSON.stringify(request.steps||[])&&String(article.videoId||'')===String(request.videoId||'')&&String(article.videoTitle||'')===String(request.videoTitle||'')&&String(article.videoSource||'')===String(request.videoSource||'')&&String(article.videoDuration||'')===String(request.videoDuration||''))
+}
+function guideFromSuggestion(request,id){
+  const title=String(request.title||'').trim(),category=String(request.category||'').trim(),summary=String(request.description||'').trim(),steps=Array.isArray(request.steps)?request.steps.map(step=>String(step).trim()).filter(Boolean):[];
+  if(!title||!category||!summary||!steps.length)return null;
+  return {id,title,category,topic:title,summary,steps,keywords:[],videoId:request.videoId||'',videoTitle:request.videoTitle||'',videoSource:request.videoSource||'',videoDuration:request.videoDuration||'',time:'3 min',views:0,updated:'Just now'}
+}
+function nextGuideId(){return Math.max(Date.now(),...articles.map(article=>(Number(article.id)||0)+1))}
+function queuePage(){
+  if(role!=='admin')return home();
+  const suggestions=requests.filter(request=>request.type==='knowledge-suggestion');
+  const pending=suggestions.filter(request=>!request.archived&&!['Approved','Denied'].includes(request.status));
+  const reviewed=suggestions.filter(request=>!request.archived&&['Approved','Denied'].includes(request.status));
+  const archived=suggestions.filter(request=>request.archived);
+  const card=request=>{
+    const pendingReview=!['Approved','Denied'].includes(request.status);
+    const matchedGuides=publishedGuidesForSuggestion(request),canRevive=!pendingReview&&(request.status==='Denied'||request.archived||matchedGuides.some(article=>article.archived));
+    const archiveLabel=request.status==='Approved'?(matchedGuides.length===1?'Archive &amp; unpublish':'Archive submission'):'Archive';
+    const actions=pendingReview?`<button class="btn" data-review="approve" data-id="${esc(request.id)}">Approve &amp; publish</button><button class="btn queue-deny" data-review="deny" data-id="${esc(request.id)}">Deny</button>`:`${canRevive?`<button class="btn" data-review="revive" data-id="${esc(request.id)}">Revive &amp; publish</button>`:''}${!request.archived?`<button class="btn queue-deny" data-review="archive" data-id="${esc(request.id)}">${archiveLabel}</button>`:''}<button class="btn queue-delete" data-review="delete" data-id="${esc(request.id)}">Delete</button>`;
+    return `<article class="queue-card${request.unread?' queue-card-unread':''}"><div class="queue-top"><span class="request-id">${esc(request.id)}</span><span class="status-chip">${pendingReview?'Pending review':`${request.archived?'Archived · ':''}${esc(request.status)}`}</span>${request.unread?'<span class="queue-unread">UNREAD</span>':''}</div><h3>${esc(request.title)}</h3><p class="queue-submit-meta">${esc(request.category)} · Submitted by ${esc(request.submittedBy||'Employee')}${request.email?` · ${esc(request.email)}`:''}</p>${request.description?`<p class="queue-description">${esc(request.description)}</p>`:''}${request.steps?.length?`<div class="queue-suggested-steps"><b>Suggested troubleshooting steps</b><ol>${request.steps.map(step=>`<li>${esc(step)}</li>`).join('')}</ol></div>`:''}${request.videoId?`<div class="queue-video-suggestion"><b>Suggested video</b><p>${esc(request.videoTitle||'YouTube video')} · ${esc(request.videoSource||'YouTube')}${request.videoDuration?` · ${esc(request.videoDuration)}`:''}</p><a href="https://www.youtube.com/watch?v=${encodeURIComponent(request.videoId)}" target="_blank" rel="noopener noreferrer">Review video ↗</a></div>`:''}<div class="queue-review-actions">${actions}</div></article>`;
+  };
+  return `<div class="page-title"><div class="eyebrow">KNOWLEDGE BASE REVIEW</div><h1>Guide review</h1></div><p class="page-intro">Approve or deny guide suggestions. You can later archive, delete, or revive reviewed guides.</p><section class="request-queue"><h2 class="queue-section-title">Awaiting review <span>${pending.length}</span></h2>${pending.map(card).join('')||'<div class="empty">No guide suggestions are awaiting review.</div>'}${reviewed.length?`<h2 class="queue-section-title">Reviewed guides</h2>${reviewed.map(card).join('')}`:''}${archived.length?`<h2 class="queue-section-title">Archived submissions</h2>${archived.map(card).join('')}`:''}</section><p class="demo-disclaimer">Archived approved guides are unpublished from the library. Deleting an approved review also deletes its published guide.</p>`;
+}
 const videoPreconnectOrigins=['https://www.youtube-nocookie.com','https://i.ytimg.com'],warmedVideoOrigins=new Set();
 function hasStableVideoConnection({restored=false}={}){
   if(!navigator.onLine)return false;
@@ -366,19 +395,28 @@ function feedbackForm(a){
 function detail(a){return `<div class="detail-layout detail-only"><article class="detail"><div class="eyebrow">${ico(a.category)} &nbsp; ${esc(a.category)} · ${esc(a.time)} read</div><h1>${esc(a.title)}</h1><p class="summary">${esc(a.summary)}</p>${guideVideo(a)}<div class="eyebrow" style="margin:24px 0 6px">LET’S GET THIS FIXED · ${stepsDone.size}/${a.steps.length} DONE</div><h2>Try these steps</h2>${a.steps.map((s,i)=>`<button class="step ${stepsDone.has(i)?'done':''}" data-step="${i}"><span class="n">${stepsDone.has(i)?'✓':String(i+1).padStart(2,'0')}</span><span class="words"><b>STEP ${i+1}</b><br>${esc(s)}</span></button>`).join('')}${feedbackForm(a)}</article></div>`}
 function assistant(){return `<div class="page-title"><div class="eyebrow">ENS TROUBLESHOOTING ASSISTANT</div><h1>Get help with <em>CaptENS.</em></h1><p>Describe the problem and get practical steps from the ENSight guide library.</p></div><section class="assistant"><div class="captens-banner"><span class="captens-mark">C</span><div><b>ENSight guide assistant</b><p>I match your description to published guides and bring the most relevant steps into the conversation. Answers come from the local guide library.</p></div><span class="captens-status">GUIDE-BASED</span></div><div class="chatbox" id="chat" aria-live="polite"><div class="bot-msg"><b>Hi Junior, what can I help troubleshoot?</b><p>Tell me which app or device is affected, what you expected, and what happened instead. If there’s an error message, include its wording—but never share passwords or MFA codes.</p></div><div class="suggestions" id="assistant-suggestions">${['Outlook is not syncing','Teams camera or microphone issue','Connect to Wi-Fi or VPN','Reset my password'].map(s=>`<button type="button" data-ask="${esc(s)}">${esc(s)}</button>`).join('')}</div><form class="compose" id="ask-form"><input id="ask-input" maxlength="500" autocomplete="off" placeholder="Describe your issue, app, or error message…" aria-label="Describe your IT issue"><button class="btn">Find troubleshooting steps →</button></form></div><p class="assistant-disclaimer">No external AI service is connected. The assistant uses published ENSight guides and may ask you to clarify when a match is uncertain.</p></section>`}
 function requestPage(){
-  const samples=[...requests,
+  const samples=[...requests.filter(request=>request.type!=='knowledge-suggestion'),
     {id:'ENS-2048',title:'Access to shared project folder',category:'Account access',status:'In progress',sample:true},
     {id:'ENS-1982',title:'Teams camera not detected',category:'Microsoft 365',status:'Resolved',sample:true}
   ];
   const rows=samples.map(request=>`<article class="request-row"><div class="request-details"><b>${esc(request.title)}</b><small><span>${esc(request.id)}</span><span aria-hidden="true">·</span><span>${esc(request.category)}</span>${request.sample?'<span class="request-sample">Example</span>':''}</small>${request.videoId?`<p class="request-video-detail">Video included: <b>${esc(request.videoTitle||'YouTube video')}</b> · ${esc(request.videoSource||'YouTube')}</p>`:''}</div><span class="request-status" data-status="${esc(request.status)}">${esc(request.status)}</span></article>`).join('');
-  return `<div class="requests-heading"><div class="page-title"><div class="eyebrow">YOUR SUPPORT</div><h1>My <em>requests.</em></h1><p>Keep an eye on the help you’ve asked for.</p></div><button class="btn requests-new" data-action="request">＋ New request</button></div><section class="request-list" aria-label="Your support requests">${rows}</section><p class="demo-disclaimer request-disclaimer">Your requests are saved in local SQLite. Example tickets are shown for demonstration; requests are not sent to a ticketing system.</p>`;
+  return `<div class="requests-heading"><div class="page-title"><div class="eyebrow">YOUR SUPPORT</div><h1>My <em>requests.</em></h1><p>Keep an eye on the help you’ve asked for.</p></div><button class="btn requests-new" data-action="request">＋ Suggest a guide</button></div><section class="request-list" aria-label="Your support requests">${rows}</section><p class="demo-disclaimer request-disclaimer">Your support requests are saved in local SQLite. Example tickets are shown for demonstration; guide suggestions are reviewed separately.</p>`;
 }
 function admin(){
   const rows=articles.map(a=>`<div class="manage-row"><div class="manage-title"><b>${esc(a.title)}${a.archived?' <em>Archived</em>':''}</b><small>${esc(a.category)} · ${esc(a.updated||'Knowledge guide')} · ${a.videoId?'Video ready':'No video'} · ${keywordList(a).length} search keywords</small></div><button data-edit="${a.id}">Edit</button><button data-archive="${a.id}">${a.archived?'Restore':'Archive'}</button></div>`).join('');
   const categoryRows=categories.map(category=>`<div class="admin-category-item"><b>${esc(category)}</b><span>${active().filter(a=>a.category===category).length} guides</span></div>`).join('');
-  return `<div class="page-title"><div class="eyebrow">ENS IT · CONTENT MANAGEMENT</div><h1>Administration</h1></div><p class="page-intro">Keep technical procedures accurate, current, and easy to find.</p><div class="admin-shortcuts"><button class="admin-shortcut" data-action="new-article"><span class="shortcut-symbol">＋</span><b>Create a guide</b><small>Add technical steps, search keywords, and an optional YouTube video link.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-action="new-category"><span class="shortcut-symbol">◫</span><b>Add a category</b><small>Create a category on its own, without publishing a guide.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-page="Queue"><span class="shortcut-symbol">▤</span><b>Request queue</b><small>Assign and update local demo requests.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-page="Analytics"><span class="shortcut-symbol">↗</span><b>View analytics</b><small>Review guide usage and detailed feedback.</small><span class="arrow">→</span></button></div><section class="admin-panel admin-category-panel"><div class="panel-heading"><div><div class="eyebrow">KNOWLEDGE ORGANISATION</div><h2>Manage categories</h2></div><button class="btn" data-action="new-category">＋ Add category</button></div><div class="admin-category-list">${categoryRows}</div><p class="demo-disclaimer">Categories are stored in local SQLite and available to filters and the guide editor.</p></section><section class="admin-panel"><div class="panel-heading"><div><div class="eyebrow">GUIDE LIBRARY</div><h2>Manage guides</h2></div><button class="btn" data-action="new-article">＋ New guide</button></div><div class="admin-library">${rows}</div><p class="demo-disclaimer">Guide edits, video links, and keywords are stored in the local SQLite database.</p></section>`;
+  return `<div class="page-title"><div class="eyebrow">ENS IT · CONTENT MANAGEMENT</div><h1>Administration</h1></div><p class="page-intro">Keep technical procedures accurate, current, and easy to find.</p><div class="admin-shortcuts"><button class="admin-shortcut" data-action="new-article"><span class="shortcut-symbol">＋</span><b>Create a guide</b><small>Add technical steps, search keywords, and an optional YouTube video link.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-action="new-category"><span class="shortcut-symbol">◫</span><b>Add a category</b><small>Create a category on its own, without publishing a guide.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-page="Queue"><span class="shortcut-symbol">▤</span><b>Guide review</b><small>Approve or deny guide suggestions from employees.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-page="Analytics"><span class="shortcut-symbol">↗</span><b>View analytics</b><small>Review guide usage and detailed feedback.</small><span class="arrow">→</span></button></div><section class="admin-panel admin-category-panel"><div class="panel-heading"><div><div class="eyebrow">KNOWLEDGE ORGANISATION</div><h2>Manage categories</h2></div><button class="btn" data-action="new-category">＋ Add category</button></div><div class="admin-category-list">${categoryRows}</div><p class="demo-disclaimer">Categories are stored in local SQLite and available to filters and the guide editor.</p></section><section class="admin-panel"><div class="panel-heading"><div><div class="eyebrow">GUIDE LIBRARY</div><h2>Manage guides</h2></div><button class="btn" data-action="new-article">＋ New guide</button></div><div class="admin-library">${rows}</div><p class="demo-disclaimer">Guide edits, video links, and keywords are stored in the local SQLite database.</p></section>`;
 }
 function loginView(){return `<section class="login-screen"><div class="login-brand"><div class="login-slides" aria-hidden="true"><div class="login-slide"></div><div class="login-slide"></div><div class="login-slide"></div><div class="login-slide"></div><div class="login-slide"></div></div><div class="login-top"><span>ENS</span><span>SIGN IN</span></div><div class="login-center"><div class="ens-word"><span class="ens-highlight">ENS</span>ight</div><div class="login-product-name">IT Knowledge Hub</div><div class="yellow-rule"></div><div class="tagline">TECHNOLOGY. SUPPORT. MADE SIMPLE.</div><p>Trusted workplace technology answers, clear troubleshooting guides and a direct line to IT support — all in one place.</p></div><div class="login-foot"><span>ENSIGHT · IT KNOWLEDGE HUB</span><span>© 2026 ENS</span></div></div><div class="login-yellow"><section class="login-card"><div class="welcome-label">— &nbsp; WELCOME</div><h1>Sign in to ENSight</h1><p>Access ENSight’s knowledge and support portal.</p><button class="microsoft-btn" data-action="signin"><span class="ms-logo"><i></i><i></i><i></i><i></i></span>Sign in with Microsoft</button><div class="demo-note">DEMO EXPERIENCE · NO REAL MICROSOFT ACCOUNT REQUIRED</div></section></div></section>`}
+function updateQueueUnreadCount(){
+  const badge=document.querySelector('#queue-unread-count');
+  if(!badge)return;
+  const count=requests.filter(request=>request.type==='knowledge-suggestion'&&request.unread===true&&!['Approved','Denied'].includes(request.status)).length;
+  badge.querySelector('.nav-count-value').textContent=String(count);
+  badge.hidden=count===0;
+  badge.setAttribute('aria-label',`${count} unread guide ${count===1?'suggestion':'suggestions'}`);
+  badge.closest('.nav')?.setAttribute('aria-label',count?`Guide review, ${count} unread guide ${count===1?'suggestion':'suggestions'}`:'Guide review');
+}
 let renderedViewKey='';
 function render(){
   if(!role){
@@ -401,13 +439,14 @@ function render(){
   document.querySelector('footer').style.display='';
   document.querySelectorAll('[data-page=Admin],[data-page=Queue],[data-page=Analytics]').forEach(n=>n.style.display=role==='admin'?'':'none');
   if(role!=='admin'&&['Admin','Queue','Analytics'].includes(page))page='Home';
+  updateQueueUnreadCount();
   const viewKey=`${role}:${current?`article:${current.id}`:page}`;
   const showLoginArrival=!renderedViewKey||renderedViewKey==='login';
   const showViewTransition=Boolean(renderedViewKey)&&renderedViewKey!=='login'&&renderedViewKey!==viewKey;
   renderedViewKey=viewKey;
   const identity=document.querySelector('.sidebar-user div');
   if(identity)identity.innerHTML=`<b>Demo account</b><small>${role==='admin'?'Administrator':'Employee'}</small>`;
-  document.querySelector('#crumb-page').textContent=current?'Guide':({Home:'Overview',Articles:'Guide Library',Categories:'Categories',Assistant:'Troubleshooting Assistant',NewRequest:'Submit a Request',Requests:'My Requests',Admin:'Administration',Queue:'Request Queue',Analytics:'Analytics',Settings:'Settings'}[page]||'Overview');
+  document.querySelector('#crumb-page').textContent=current?'Guide':({Home:'Overview',Articles:'Guide Library',Categories:'Categories',Assistant:'Troubleshooting Assistant',NewRequest:'Suggest a Guide',Requests:'My Requests',Admin:'Administration',Queue:'Guide Review',Analytics:'Analytics',Settings:'Settings'}[page]||'Overview');
   document.querySelectorAll('.nav').forEach(n=>n.classList.toggle('active',n.dataset.page===page));
   let views={Home:home,Articles:articleList,Categories:categoriesPage,Assistant:assistant,NewRequest:requestFormPage,Requests:requestPage,Admin:admin,Queue:queuePage,Analytics:analyticsPage,Settings:settingsPage};
   const app=document.querySelector('#app');
@@ -450,6 +489,11 @@ function openModal(type,a){
   }
   document.querySelector('#modal-root').innerHTML=`<div class="modal-back"><div class="modal">${body}</div></div>`;
 }
+function openReviewDeleteConfirmation(request,publishedGuide){
+  const removesGuide=Boolean(publishedGuide);
+  document.querySelector('#modal-root').innerHTML=`<div class="modal-back"><section class="modal review-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="review-delete-title" aria-describedby="review-delete-description"><div class="review-confirm-top"><span class="review-confirm-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-.8 13H6.8L6 7m4 4v5m4-5v5"/></svg></span><button class="close" type="button" aria-label="Close dialog" data-close>×</button></div><div class="review-confirm-copy"><span class="eyebrow">GUIDE REVIEW</span><h2 id="review-delete-title">${removesGuide?'Delete this guide?':'Delete this review?'}</h2><p id="review-delete-description"><b>${esc(request.title)}</b> ${removesGuide?'and its published guide will be permanently deleted.':'will be permanently removed from review history.'} This cannot be undone.</p></div><div class="review-confirm-actions"><button class="btn queue-deny" type="button" data-close data-review-delete-cancel>Cancel</button><button class="btn queue-delete" type="button" data-review-delete-confirm="${esc(request.id)}" data-published-guide-id="${esc(publishedGuide?.id||'')}">${removesGuide?'Delete review and guide':'Delete review'}</button></div></section></div>`;
+  document.querySelector('[data-review-delete-cancel]')?.focus()
+}
 document.addEventListener('click',async e=>{
   const t=e.target.closest('button,[data-page]');
   if(!t)return;
@@ -463,8 +507,83 @@ document.addEventListener('click',async e=>{
   if(t.dataset.lookup){navigateTo('Articles',{nextQuery:t.dataset.lookup});return}
   if(t.hasAttribute('data-video-preview')){toast('Video preview placeholder — no video is connected yet');return}
   if(t.dataset.action==='logout'){role=null;navigationHistory=[];current=null;localStorage.removeItem('ens_demo_role');page='Home';render();return}
+  if(t.dataset.review){
+    if(role!=='admin'){toast('Administrator demo access only');return}
+    const request=requests.find(item=>String(item.id)===t.dataset.id&&item.type==='knowledge-suggestion');
+    if(!request){toast('Guide suggestion not found');return}
+    const isReviewed=['Approved','Denied'].includes(request.status),action=t.dataset.review;
+    if(action==='delete'){
+      if(!isReviewed){toast('Only reviewed guide suggestions can be deleted');return}
+      const matchingGuides=publishedGuidesForSuggestion(request);
+      if(request.status==='Approved'&&matchingGuides.length!==1){toast('Cannot safely identify the published guide. Archive this review instead.');return}
+      openReviewDeleteConfirmation(request,matchingGuides[0]);return
+    }
+    if(action==='archive'){
+      if(!isReviewed){toast('Only reviewed guide suggestions can be archived');return}
+      const matchingGuides=publishedGuidesForSuggestion(request);
+      const previousArticles=articles,previousRequests=requests,publishedGuide=matchingGuides.length===1?matchingGuides[0]:null;
+      if(request.status==='Approved'&&publishedGuide)articles=articles.map(article=>String(article.id)===String(publishedGuide.id)?{...article,archived:true,updated:'Just now'}:article);
+      requests=requests.map(item=>String(item.id)===String(request.id)?{...item,archived:true,unread:false,updated:'Just now'}:item);
+      if(!await persistDatabaseChanges(()=>{articles=previousArticles;requests=previousRequests})){render();return}
+      render();toast(request.status==='Approved'&&publishedGuide?'Guide unpublished and archived':'Review entry archived');return
+    }
+    if(action==='revive'){
+      if(!isReviewed){toast('Only reviewed guide suggestions can be revived');return}
+      const matchingGuides=publishedGuidesForSuggestion(request);
+      if(request.status==='Approved'&&matchingGuides.length>1){toast('Cannot safely identify the published guide to revive');return}
+      const previousArticles=articles,previousRequests=requests,previousCategories=categories;
+      let publishedGuideId='';
+      if(request.status==='Approved'&&matchingGuides.length===1){
+        const publishedGuide=matchingGuides[0];
+        articles=articles.map(article=>String(article.id)===String(publishedGuide.id)?{...article,archived:false,updated:'Just now'}:article);
+        publishedGuideId=String(publishedGuide.id);
+      }else{
+        const article=guideFromSuggestion(request,nextGuideId());
+        if(!article){toast('This suggestion needs a title, category, summary, and at least one step before it can be published');return}
+        articles=[article,...articles];publishedGuideId=String(article.id);
+        if(!categories.includes(article.category))categories=[...categories,article.category];
+      }
+      requests=requests.map(item=>String(item.id)===String(request.id)?{...item,status:'Approved',archived:false,unread:false,publishedGuideId,updated:'Just now'}:item);
+      if(!await persistDatabaseChanges(()=>{articles=previousArticles;requests=previousRequests;categories=previousCategories})){render();return}
+      render();toast('Guide revived and published');return
+    }
+    if(isReviewed){toast('This guide suggestion has already been reviewed');return}
+    const decision=action==='approve'?'Approved':action==='deny'?'Denied':null;
+    if(!decision){toast('Choose whether to approve or deny this guide');return}
+    const previousArticles=articles,previousRequests=requests,previousCategories=categories;
+    let publishedGuideId='';
+    if(decision==='Approved'){
+      const article=guideFromSuggestion(request,nextGuideId());
+      if(!article){toast('This suggestion needs a title, category, summary, and at least one step before it can be published');return}
+      articles=[article,...articles];publishedGuideId=String(article.id);
+      if(!categories.includes(article.category))categories=[...categories,article.category];
+    }
+    requests=requests.map(item=>String(item.id)===String(request.id)?{...item,status:decision,unread:false,publishedGuideId,archived:false,updated:'Just now'}:item);
+    if(!await persistDatabaseChanges(()=>{articles=previousArticles;requests=previousRequests;categories=previousCategories})){render();return}
+    render();toast(decision==='Approved'?'Guide approved and published':'Guide suggestion denied');return
+  }
+  if(t.dataset.reviewDeleteConfirm){
+    if(role!=='admin'){toast('Administrator demo access only');return}
+    const request=requests.find(item=>String(item.id)===t.dataset.reviewDeleteConfirm&&item.type==='knowledge-suggestion');
+    if(!request||!['Approved','Denied'].includes(request.status)){toast('This reviewed guide was not found');return}
+    const publishedGuideId=t.dataset.publishedGuideId||'';
+    const matchingGuides=publishedGuidesForSuggestion(request);
+    if(request.status==='Approved'&&(matchingGuides.length!==1||String(matchingGuides[0].id)!==publishedGuideId)){toast('The published guide link changed; reload the review queue');return}
+      try{
+        const state=await databaseRequest('/api/review-delete',{method:'POST',body:{id:String(request.id),publishedGuideId}});
+        document.querySelector('#modal-root').innerHTML='';applyDatabaseState(state);render();toast(publishedGuideId?'Review and published guide deleted':'Reviewed suggestion deleted');
+      }catch(error){reportDatabaseError(error)}
+      return
+  }
   if(t.dataset.page){
     if(['Admin','Queue','Analytics'].includes(t.dataset.page)&&role!=='admin'){toast('Administrator demo access only');return}
+    if(t.dataset.page==='Queue'&&requests.some(request=>request.type==='knowledge-suggestion'&&request.unread===true)){
+      const previous=requests;
+      t.disabled=true;
+      requests=requests.map(request=>request.type==='knowledge-suggestion'&&request.unread?{...request,unread:false}:request);
+      if(!await persistDatabaseChanges(()=>{requests=previous})){t.disabled=false;return}
+      t.disabled=false;
+    }
     navigateTo(t.dataset.page);return
   }
   if(t.dataset.category){navigateTo('Articles',{nextFilter:t.dataset.category});return}
@@ -490,7 +609,6 @@ document.addEventListener('click',async e=>{
     let menu=document.querySelector('#profile-menu');if(menu){menu.remove();return}
     let el=document.createElement('div');el.id='profile-menu';el.className='profile-menu';el.innerHTML=`<b>${role==='admin'?'Administrator':'Employee'} demo</b><span>${role==='admin'?'admin@ens.demo':'employee@ens.demo'}</span><button data-page="Settings">Account settings</button><button data-action="logout">Sign out</button>`;t.parentElement.append(el);return
   }
-  if(t.dataset.note){let note=prompt('Add an internal demo note:');if(note)toast(`Internal note added to ${t.dataset.note} (demo only)`);return}
   if(t.dataset.feedback){
     const id=String(t.dataset.id),previous=feedback[id];feedback[id]=t.dataset.feedback;
     if(!await persistDatabaseChanges(()=>{if(previous===undefined)delete feedback[id];else feedback[id]=previous}))return;
@@ -529,14 +647,6 @@ document.addEventListener('change',async e=>{
     }
     toast('Preference saved for this demo')
   }
-  if(e.target.dataset.status||e.target.dataset.assign){
-    const id=e.target.dataset.status||e.target.dataset.assign,request=requests.find(item=>item.id===id);
-    if(!request){toast('Create a demo request first to use queue actions');return}
-    const key=e.target.dataset.status?'status':'assignee',previous=request[key];request[key]=e.target.value;
-    if(!await persistDatabaseChanges(()=>{request[key]=previous}))return;
-    render();
-    toast('Queue updated in local SQLite')
-  }
 });
 document.addEventListener('submit',async e=>{
   if(e.target.id==='ask-form'){e.preventDefault();let text=document.querySelector('#ask-input').value.trim();if(text)ask(text)}
@@ -546,9 +656,9 @@ document.addEventListener('submit',async e=>{
     const f=new FormData(e.target),id=`ENS-GUIDE-${Date.now().toString().slice(-5)}`,title=String(f.get('title')||'').trim(),steps=String(f.get('steps')||'').split('\n').map(x=>x.trim()).filter(Boolean),videoId=parseYouTubeId(f.get('videoUrl'));
     if(videoId===null){toast('Enter a valid YouTube URL or 11-character video ID');return}
     const previous=requests;
-    requests=[{id,type:'knowledge-suggestion',title:title||'Knowledge guide suggestion',category:f.get('category'),description:String(f.get('description')||'').trim(),steps,videoId,videoTitle:videoId?String(f.get('videoTitle')||'').trim()||title:'',videoSource:videoId?String(f.get('videoSource')||'').trim()||'YouTube':'',videoDuration:videoId?String(f.get('videoDuration')||'').trim():'',submittedBy:f.get('name')||'Demo employee',email:f.get('email')||'',status:'New',assignee:'Unassigned',updated:'Just now'},...requests];
+    requests=[{id,type:'knowledge-suggestion',title:title||'Knowledge guide suggestion',category:f.get('category'),description:String(f.get('description')||'').trim(),steps,videoId,videoTitle:videoId?String(f.get('videoTitle')||'').trim()||title:'',videoSource:videoId?String(f.get('videoSource')||'').trim()||'YouTube':'',videoDuration:videoId?String(f.get('videoDuration')||'').trim():'',submittedBy:f.get('name')||'Demo employee',email:f.get('email')||'',status:'Pending review',unread:true,updated:'Just now'},...requests];
     if(!await persistDatabaseChanges(()=>{requests=previous}))return;
-    document.querySelector('#modal-root').innerHTML='';navigateTo('Requests');toast(`Guide suggestion ${id} saved in local SQLite`);
+    document.querySelector('#modal-root').innerHTML='';navigateTo('Home');toast(`Guide suggestion ${id} submitted for review`);
   }
   if(e.target.id==='guide-feedback-form'){
     e.preventDefault();

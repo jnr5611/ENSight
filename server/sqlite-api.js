@@ -97,7 +97,10 @@ function createDatabase(){
       priority TEXT NOT NULL DEFAULT 'Normal',
       status TEXT NOT NULL DEFAULT 'New',
       assignee TEXT NOT NULL DEFAULT 'Unassigned',
-      updated TEXT NOT NULL DEFAULT ''
+      updated TEXT NOT NULL DEFAULT '',
+      unread INTEGER NOT NULL DEFAULT 1,
+      published_guide_id TEXT NOT NULL DEFAULT '',
+      archived INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS app_metadata(
       key TEXT PRIMARY KEY,
@@ -105,8 +108,17 @@ function createDatabase(){
     );
   `);
   const requestColumns=new Set(db.prepare('PRAGMA table_info(requests)').all().map(column=>column.name));
-  for(const [name,definition] of Object.entries({video_id:"TEXT NOT NULL DEFAULT ''",video_title:"TEXT NOT NULL DEFAULT ''",video_source:"TEXT NOT NULL DEFAULT ''",video_duration:"TEXT NOT NULL DEFAULT ''"})){
+  for(const [name,definition] of Object.entries({video_id:"TEXT NOT NULL DEFAULT ''",video_title:"TEXT NOT NULL DEFAULT ''",video_source:"TEXT NOT NULL DEFAULT ''",video_duration:"TEXT NOT NULL DEFAULT ''",unread:"INTEGER NOT NULL DEFAULT 1",published_guide_id:"TEXT NOT NULL DEFAULT ''",archived:"INTEGER NOT NULL DEFAULT 0"})){
     if(!requestColumns.has(name))db.exec(`ALTER TABLE requests ADD COLUMN ${name} ${definition}`);
+  }
+  const unlinkedApproved=db.prepare(`SELECT id,title,category,description,steps_json,video_id,video_title,video_source,video_duration
+    FROM requests WHERE type='knowledge-suggestion' AND status='Approved' AND published_guide_id=''`).all();
+  const findMatchingGuide=db.prepare(`SELECT id FROM guides
+    WHERE title=? AND category=? AND summary=? AND steps_json=? AND video_id=? AND video_title=? AND video_source=? AND video_duration=?`);
+  const linkPublishedGuide=db.prepare('UPDATE requests SET published_guide_id=? WHERE id=?');
+  for(const suggestion of unlinkedApproved){
+    const matches=findMatchingGuide.all(suggestion.title,suggestion.category,suggestion.description,suggestion.steps_json,suggestion.video_id,suggestion.video_title,suggestion.video_source,suggestion.video_duration);
+    if(matches.length===1)linkPublishedGuide.run(matches[0].id,suggestion.id);
   }
   return db;
 }
@@ -133,10 +145,10 @@ function upsertRequest(db,value){
   const id=text(value.id,'Request ID',{required:true,max:100});
   const videoId=text(value.videoId,'Video ID',{max:11});
   if(videoId&&!/^[A-Za-z0-9_-]{11}$/.test(videoId))throw httpError(400,'Video ID is invalid');
-  db.prepare(`INSERT INTO requests(id,type,title,category,description,steps_json,video_id,video_title,video_source,video_duration,submitted_by,email,priority,status,assignee,updated)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(id) DO UPDATE SET type=excluded.type,title=excluded.title,category=excluded.category,description=excluded.description,steps_json=excluded.steps_json,video_id=excluded.video_id,video_title=excluded.video_title,video_source=excluded.video_source,video_duration=excluded.video_duration,submitted_by=excluded.submitted_by,email=excluded.email,priority=excluded.priority,status=excluded.status,assignee=excluded.assignee,updated=excluded.updated`)
-    .run(id,text(value.type||'support','Request type',{max:80}),text(value.title,'Request title',{required:true,max:240}),text(value.category,'Request category',{max:100}),text(value.description,'Request description',{max:4000}),JSON.stringify(arrayOfText(value.steps,'Request steps',{maxItems:100,maxLength:2000})),videoId,text(value.videoTitle,'Video title',{max:240}),text(value.videoSource,'Video source',{max:160}),text(value.videoDuration,'Video duration',{max:40}),text(value.submittedBy,'Submitter',{max:160}),text(value.email,'Email',{max:254}),text(value.priority||'Normal','Priority',{max:40}),text(value.status||'New','Status',{max:60}),text(value.assignee||'Unassigned','Assignee',{max:160}),text(value.updated,'Updated label',{max:80}));
+  db.prepare(`INSERT INTO requests(id,type,title,category,description,steps_json,video_id,video_title,video_source,video_duration,submitted_by,email,priority,status,assignee,updated,unread,published_guide_id,archived)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET type=excluded.type,title=excluded.title,category=excluded.category,description=excluded.description,steps_json=excluded.steps_json,video_id=excluded.video_id,video_title=excluded.video_title,video_source=excluded.video_source,video_duration=excluded.video_duration,submitted_by=excluded.submitted_by,email=excluded.email,priority=excluded.priority,status=excluded.status,assignee=excluded.assignee,updated=excluded.updated,unread=excluded.unread,published_guide_id=excluded.published_guide_id,archived=excluded.archived`)
+    .run(id,text(value.type||'support','Request type',{max:80}),text(value.title,'Request title',{required:true,max:240}),text(value.category,'Request category',{max:100}),text(value.description,'Request description',{max:4000}),JSON.stringify(arrayOfText(value.steps,'Request steps',{maxItems:100,maxLength:2000})),videoId,text(value.videoTitle,'Video title',{max:240}),text(value.videoSource,'Video source',{max:160}),text(value.videoDuration,'Video duration',{max:40}),text(value.submittedBy,'Submitter',{max:160}),text(value.email,'Email',{max:254}),text(value.priority||'Normal','Priority',{max:40}),text(value.status||'New','Status',{max:60}),text(value.assignee||'Unassigned','Assignee',{max:160}),text(value.updated,'Updated label',{max:80}),value.unread===undefined?1:value.unread?1:0,text(value.publishedGuideId||'','Published guide ID',{max:100}),value.archived?1:0);
 }
 function upsertFeedback(db,id,value){
   const guideId=text(id,'Guide ID',{required:true,max:100});
@@ -166,8 +178,8 @@ function analytics(db){
     SUM(CASE WHEN rating='no' THEN 1 ELSE 0 END) AS notHelpful
     FROM guide_feedback`).get();
   const requestStats=db.prepare(`SELECT
-    SUM(CASE WHEN status!='Resolved' THEN 1 ELSE 0 END) AS open,
-    SUM(CASE WHEN status='Resolved' THEN 1 ELSE 0 END) AS resolved
+    SUM(CASE WHEN type='support' AND status!='Resolved' THEN 1 ELSE 0 END) AS open,
+    SUM(CASE WHEN type='support' AND status='Resolved' THEN 1 ELSE 0 END) AS resolved
     FROM requests`).get();
   const topGuides=db.prepare(`SELECT g.id,g.title,g.category,u.opens AS opens
     FROM guide_usage u JOIN guides g ON g.id=u.guide_id
@@ -201,12 +213,13 @@ function readState(db){
   }));
   const usage=Object.fromEntries(db.prepare('SELECT guide_id,opens FROM guide_usage').all().map(row=>[row.guide_id,row.opens]));
   const feedback=Object.fromEntries(db.prepare('SELECT guide_id,rating,reason,comment,submitted_at FROM guide_feedback').all().map(row=>[row.guide_id,{rating:row.rating,reason:row.reason,comment:row.comment,submittedAt:row.submitted_at}]));
-  const requests=db.prepare(`SELECT id,type,title,category,description,steps_json,video_id,video_title,video_source,video_duration,submitted_by,email,priority,status,assignee,updated FROM requests ORDER BY rowid DESC`).all().map(row=>({
+  const requests=db.prepare(`SELECT id,type,title,category,description,steps_json,video_id,video_title,video_source,video_duration,submitted_by,email,priority,status,assignee,updated,unread,published_guide_id,archived FROM requests ORDER BY rowid DESC`).all().map(row=>({
     id:row.id,type:row.type,title:row.title,category:row.category,description:row.description,
     steps:parseJSON(row.steps_json,[]),videoId:row.video_id,videoTitle:row.video_title,
     videoSource:row.video_source,videoDuration:row.video_duration,
     submittedBy:row.submitted_by,email:row.email,priority:row.priority,
-    status:row.status,assignee:row.assignee,updated:row.updated
+    status:row.status,assignee:row.assignee,updated:row.updated,unread:Boolean(row.unread),
+    publishedGuideId:row.published_guide_id,archived:Boolean(row.archived)
   }));
   return {categories,articles,usage,feedback,requests,analytics:analytics(db),initialized:articles.length>0,migrationComplete:metadata(db,'browser_storage_migrated')==='1'};
 }
@@ -216,6 +229,25 @@ function seedDatabase(db,value){
     if(db.prepare('SELECT COUNT(*) AS count FROM guides').get().count>0)return;
     for(const category of value.categories)ensureCategory(db,category);
     for(const article of value.articles)upsertGuide(db,article);
+  });
+}
+function seedGuideReviewSamples(db){
+  if(metadata(db,'guide_review_samples_seeded')==='1')return;
+  const guides=[
+    {id:'demo-review-guide-approved',title:'Reconnect to the ENS VPN',category:'Connectivity',topic:'VPN connection',summary:'Reconnect using the approved ENS VPN profile after checking your internet connection.',steps:['Confirm that you can open a trusted website without the VPN.','Disconnect the current VPN session, then select the ENS VPN profile.','Sign in using your normal work account and complete the MFA prompt.','Contact IT if the approved profile is missing or connection errors continue.'],keywords:['VPN','remote access','connection'],videoId:'',videoTitle:'',videoSource:'',videoDuration:'',time:'3 min',views:0,updated:'Demo sample',archived:false},
+    {id:'demo-review-guide-archived',title:'Set up a shared mailbox in Outlook',category:'Microsoft 365',topic:'Shared mailbox',summary:'Add a shared mailbox in Outlook after access has been granted by its owner.',steps:['Ask the mailbox owner to confirm that access has been granted.','Restart Outlook and check whether the mailbox appears automatically.','If it is still missing, contact IT with the mailbox name.'],keywords:['Outlook','shared mailbox','Microsoft 365'],videoId:'',videoTitle:'',videoSource:'',videoDuration:'',time:'3 min',views:0,updated:'Demo sample',archived:true}
+  ];
+  const suggestions=[
+    {id:'DEMO-REVIEW-APPROVED',type:'knowledge-suggestion',title:guides[0].title,category:guides[0].category,description:guides[0].summary,steps:guides[0].steps,videoId:'',videoTitle:'',videoSource:'',videoDuration:'',submittedBy:'Demo employee',email:'employee@ens.demo',priority:'Normal',status:'Approved',assignee:'Unassigned',updated:'Demo sample',unread:false,publishedGuideId:guides[0].id,archived:false},
+    {id:'DEMO-REVIEW-DENIED',type:'knowledge-suggestion',title:'Add a personal email account to Outlook',category:'Microsoft 365',description:'This demo suggestion is retained as an example of a denied submission.',steps:['Use the managed ENS account for work communications.','Contact IT if you need access to another approved mailbox.'],videoId:'',videoTitle:'',videoSource:'',videoDuration:'',submittedBy:'Demo employee',email:'employee@ens.demo',priority:'Normal',status:'Denied',assignee:'Unassigned',updated:'Demo sample',unread:false,publishedGuideId:'',archived:false},
+    {id:'DEMO-REVIEW-ARCHIVED-APPROVED',type:'knowledge-suggestion',title:guides[1].title,category:guides[1].category,description:guides[1].summary,steps:guides[1].steps,videoId:'',videoTitle:'',videoSource:'',videoDuration:'',submittedBy:'Demo employee',email:'employee@ens.demo',priority:'Normal',status:'Approved',assignee:'Unassigned',updated:'Demo sample',unread:false,publishedGuideId:guides[1].id,archived:true},
+    {id:'DEMO-REVIEW-ARCHIVED-DENIED',type:'knowledge-suggestion',title:'Choose a printer from the managed catalog',category:'Printing',description:'This previously denied demo suggestion has been archived from the review history.',steps:['Check that the printer is listed in the ENS managed printer catalog.','Contact IT if the required printer is not available.'],videoId:'',videoTitle:'',videoSource:'',videoDuration:'',submittedBy:'Demo employee',email:'employee@ens.demo',priority:'Normal',status:'Denied',assignee:'Unassigned',updated:'Demo sample',unread:false,publishedGuideId:'',archived:true}
+  ];
+  transaction(db,()=>{
+    for(const guide of guides)if(!db.prepare('SELECT id FROM guides WHERE id=?').get(guide.id))upsertGuide(db,guide);
+    for(const suggestion of suggestions)if(!db.prepare('SELECT id FROM requests WHERE id=?').get(suggestion.id))upsertRequest(db,suggestion);
+    db.prepare(`INSERT INTO app_metadata(key,value) VALUES('guide_review_samples_seeded','1')
+      ON CONFLICT(key) DO UPDATE SET value='1'`).run();
   });
 }
 function updateDatabase(db,value,{migration=false}={}){
@@ -251,6 +283,32 @@ function updateDatabase(db,value,{migration=false}={}){
       ON CONFLICT(key) DO UPDATE SET value='1'`).run();
   });
 }
+function deleteReviewedSuggestion(db,value){
+  if(!value||typeof value!=='object'||Array.isArray(value))throw httpError(400,'Review deletion details are invalid');
+  const id=text(value.id,'Suggestion ID',{required:true,max:100});
+  const suppliedGuideId=text(value.publishedGuideId||'','Published guide ID',{max:100});
+  transaction(db,()=>{
+    const suggestion=db.prepare(`SELECT id,type,title,category,description,steps_json,video_id,video_title,video_source,video_duration,status,published_guide_id
+      FROM requests WHERE id=?`).get(id);
+    if(!suggestion||suggestion.type!=='knowledge-suggestion')throw httpError(404,'Guide suggestion not found');
+    if(!['Approved','Denied'].includes(suggestion.status))throw httpError(409,'Only reviewed guide suggestions can be deleted');
+    let guideId=suggestion.published_guide_id;
+    if(suggestion.status==='Approved'){
+      if(!guideId){
+        const matches=db.prepare(`SELECT id FROM guides
+          WHERE title=? AND category=? AND summary=? AND steps_json=? AND video_id=? AND video_title=? AND video_source=? AND video_duration=?`).all(
+          suggestion.title,suggestion.category,suggestion.description,suggestion.steps_json,suggestion.video_id,suggestion.video_title,suggestion.video_source,suggestion.video_duration
+        );
+        if(matches.length!==1)throw httpError(409,'The published guide could not be matched safely');
+        guideId=matches[0].id;
+      }
+      if(suppliedGuideId&&suppliedGuideId!==guideId)throw httpError(409,'The published guide link changed; reload the review queue');
+      if(!db.prepare('SELECT id FROM guides WHERE id=?').get(guideId))throw httpError(409,'The published guide no longer exists');
+    }else if(suppliedGuideId)throw httpError(400,'A denied guide suggestion cannot reference a published guide');
+    if(guideId)db.prepare('DELETE FROM guides WHERE id=?').run(guideId);
+    db.prepare('DELETE FROM requests WHERE id=?').run(id);
+  });
+}
 export function createSqliteApi(){
   const db=createDatabase();
   async function middleware(request,response,next){
@@ -262,11 +320,17 @@ export function createSqliteApi(){
       if(pathname==='/api/seed'&&request.method==='POST'){
         seedDatabase(db,await readRequestBody(request));jsonResponse(response,200,readState(db));return
       }
+      if(pathname==='/api/guide-review-samples'&&request.method==='POST'){
+        seedGuideReviewSamples(db);jsonResponse(response,200,readState(db));return
+      }
       if(pathname==='/api/migrate'&&request.method==='POST'){
         updateDatabase(db,await readRequestBody(request),{migration:true});jsonResponse(response,200,readState(db));return
       }
       if(pathname==='/api/state'&&request.method==='PUT'){
         updateDatabase(db,await readRequestBody(request));jsonResponse(response,200,readState(db));return
+      }
+      if(pathname==='/api/review-delete'&&request.method==='POST'){
+        deleteReviewedSuggestion(db,await readRequestBody(request));jsonResponse(response,200,readState(db));return
       }
       if(pathname==='/api/guide-open'&&request.method==='POST'){
         const body=await readRequestBody(request),id=text(body.id,'Guide ID',{required:true,max:100});
