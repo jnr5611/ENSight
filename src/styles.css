@@ -288,6 +288,35 @@ body.app-mode .analytics-grid .bar i{background:linear-gradient(90deg,#d9c35d,#b
 body.app-mode .analytics-empty{margin:22px 0 4px;color:#77746b;font-size:12px;line-height:1.6}
 body.app-mode .feedback-report .analytics-panel-heading{margin-bottom:6px;padding-bottom:15px;border-bottom:1px solid #eeeae0}
 body.app-mode .feedback-report .analytics-empty{margin:0;padding:16px 0 2px}
+body.app-mode .assistant .chatbox{display:grid;gap:14px;padding:20px;border:1px solid #e8e4d8;border-radius:14px;background:#fffefa}
+body.app-mode .assistant .bot-msg{padding:15px 17px;border:1px solid #efede5;border-radius:11px;background:#f8f7f2;color:#39372f;font-size:13px;line-height:1.65}
+body.app-mode .assistant .bot-msg p{margin:7px 0 0}
+body.app-mode .assistant .msg-user{max-width:85%;margin:0 0 0 auto;padding:10px 14px;border-radius:12px 12px 3px 12px;background:#171715;color:#fff;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+body.app-mode .assistant .suggestions,body.app-mode .assistant-suggestions{display:flex;flex-wrap:wrap;gap:8px;margin:0}
+body.app-mode .assistant .suggestions button,body.app-mode .assistant-suggestions button{padding:8px 11px;border:1px solid #e6e1d2;border-radius:20px;background:#fff;color:#5a523a;font-size:11px;transition:background-color 180ms ease,border-color 180ms ease}
+body.app-mode .assistant .suggestions button:hover,body.app-mode .assistant-suggestions button:hover{border-color:#d2c36d;background:#fff9dc}
+body.app-mode .assistant-reply{display:grid;gap:12px;padding:17px;border:1px solid #e8e4d8;border-radius:12px;background:#fff}
+body.app-mode .assistant-reply-label{color:#8b7838;font:600 9px 'DM Mono',monospace;letter-spacing:1px}
+body.app-mode .assistant-answer-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+body.app-mode .assistant-answer-heading h3{margin:7px 0 0;color:#24231f;font:650 17px/1.35 Manrope,Inter,sans-serif}
+body.app-mode .assistant-guide-meta{flex:none;color:#77746b;font-size:10px}
+body.app-mode .assistant-answer-summary{margin:0;color:#625f55;font-size:12px;line-height:1.6}
+body.app-mode .assistant-answer-steps{padding:13px 15px;border:1px solid #ece8dc;border-radius:9px;background:#faf9f5;color:#38362e}
+body.app-mode .assistant-answer-steps>b{font-size:12px}
+body.app-mode .assistant-answer-steps ol{display:grid;gap:8px;margin:9px 0 0;padding-left:21px;font-size:12px;line-height:1.6}
+body.app-mode .assistant-follow-up{margin:0;color:#686457;font-size:11px;line-height:1.6}
+body.app-mode .assistant-open-guide{justify-self:start}
+body.app-mode .assistant-source-note{color:#8a8578;font-size:10px}
+body.app-mode .assistant-guide-list{display:grid;gap:8px}
+body.app-mode .assistant-guide-match{display:grid;gap:5px;width:100%;padding:12px 14px;border:1px solid #e9e5d9;border-radius:9px;background:#fff;text-align:left;color:#27261f}
+body.app-mode .assistant-guide-match:hover{border-color:#d2c36d;background:#fffdf4}
+body.app-mode .assistant-guide-match>b{font-size:12px;line-height:1.45}
+body.app-mode .assistant-guide-match>p{margin:0;color:#716d62;font-size:11px;line-height:1.5}
+body.app-mode .assistant-guide-link{color:#7a681e;font-size:10px;font-weight:650}
+body.app-mode .assistant-disclaimer{margin:10px 0 0;color:#858072;font-size:10px;line-height:1.6;text-align:center}
+body.app-mode .assistant .compose{gap:9px;margin:0}
+body.app-mode .assistant .compose input{min-height:44px;padding:11px 13px;border:1px solid #e3dfd3;border-radius:9px;background:#fff;color:#24231f;font-size:12px}
+body.app-mode .assistant .compose input:focus{border-color:#bba34d;box-shadow:0 0 0 3px #d7c36626;outline:0}
 @media(max-width:680px){
   body.app-mode .analytics-heading{align-items:flex-start;flex-direction:column;gap:13px}
   body.app-mode .analytics-controls{width:100%;justify-content:space-between}
@@ -296,6 +325,11 @@ body.app-mode .feedback-report .analytics-empty{margin:0;padding:16px 0 2px}
   body.app-mode .feedback-report{padding:17px}
   body.app-mode .feedback-report-header{flex-direction:column;gap:7px}
   body.app-mode .feedback-report-item time{text-align:left}
+  body.app-mode .assistant .chatbox{padding:13px}
+  body.app-mode .assistant-reply{padding:13px}
+  body.app-mode .assistant-answer-heading{flex-direction:column;gap:6px}
+  body.app-mode .assistant .compose{align-items:stretch;flex-direction:column}
+  body.app-mode .assistant .compose .btn{justify-content:center;min-height:42px}
 }
 body.login-mode .database-error{display:grid;align-content:center;gap:14px;max-width:560px;min-height:70vh;margin:0 auto;padding:32px}
 body.login-mode .database-error .eyebrow{color:#8f7b39}

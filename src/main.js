@@ -364,7 +364,7 @@ function feedbackForm(a){
   return `<form class="article-feedback" id="guide-feedback-form" data-id="${a.id}"><div class="feedback-heading"><b>Help us improve this guide</b><p>Share what worked and what still needs attention.</p></div><fieldset><legend>How useful was this guide?</legend><div class="feedback-ratings">${ratings.map(([value,label])=>`<label class="feedback-rating"><input type="radio" name="rating" value="${value}" ${entry.rating===value?'checked':''} required><span>${label}</span></label>`).join('')}</div></fieldset><label class="feedback-reason">What should we improve?<select name="reason"><option value="">Choose an option (optional)</option>${reasons.map(reason=>`<option ${entry.reason===reason?'selected':''}>${reason}</option>`).join('')}</select></label><label class="feedback-comment">More detail<textarea name="comment" maxlength="600" rows="3" placeholder="Tell us what was missing or what happened when you followed the steps…">${esc(entry.comment||'')}</textarea></label><small class="feedback-note">Do not include passwords, MFA codes, or other sensitive information.</small><button class="btn">${saved?'Update feedback':'Send feedback'}</button></form>`;
 }
 function detail(a){return `<div class="detail-layout detail-only"><article class="detail"><div class="eyebrow">${ico(a.category)} &nbsp; ${esc(a.category)} · ${esc(a.time)} read</div><h1>${esc(a.title)}</h1><p class="summary">${esc(a.summary)}</p>${guideVideo(a)}<div class="eyebrow" style="margin:24px 0 6px">LET’S GET THIS FIXED · ${stepsDone.size}/${a.steps.length} DONE</div><h2>Try these steps</h2>${a.steps.map((s,i)=>`<button class="step ${stepsDone.has(i)?'done':''}" data-step="${i}"><span class="n">${stepsDone.has(i)?'✓':String(i+1).padStart(2,'0')}</span><span class="words"><b>STEP ${i+1}</b><br>${esc(s)}</span></button>`).join('')}${feedbackForm(a)}</article></div>`}
-function assistant(){return `<div class="page-title"><div class="eyebrow">ENS TROUBLESHOOTING ASSISTANT</div><h1>Get help with <em>CaptENS.</em></h1><p>Describe your IT issue and find a relevant guide to try.</p></div><section class="assistant"><div class="captens-banner"><span class="captens-mark">C</span><div><b>Powered by CaptENS</b><p>This demo searches published knowledge-base guides and admin keywords locally. Live CaptENS AI and synced knowledge-base retrieval are planned for a future update.</p></div><span class="captens-status">FUTURE UPDATE</span></div><div class="chatbox" id="chat"><div class="bot-msg"><b>Hi Junior, what’s giving you trouble?</b><br>Describe the issue and I’ll look through the published guides. This demo uses local keyword matching, not CaptENS AI.</div><div class="suggestions">${['My Outlook isn’t synchronising','I can’t connect to the VPN','How do I reset my password?'].map(s=>`<button data-ask="${esc(s)}">${esc(s)}</button>`).join('')}</div><form class="compose" id="ask-form"><input id="ask-input" placeholder="Describe your IT issue…"><button class="btn">Find a guide →</button></form></div><p class="eyebrow" style="text-align:center;margin-top:15px">LIVE CAPTENS AI + KNOWLEDGE-BASE SYNC · FUTURE UPDATE</p></section>`}
+function assistant(){return `<div class="page-title"><div class="eyebrow">ENS TROUBLESHOOTING ASSISTANT</div><h1>Get help with <em>CaptENS.</em></h1><p>Describe the problem and get practical steps from the ENSight guide library.</p></div><section class="assistant"><div class="captens-banner"><span class="captens-mark">C</span><div><b>ENSight guide assistant</b><p>I match your description to published guides and bring the most relevant steps into the conversation. Answers come from the local guide library.</p></div><span class="captens-status">GUIDE-BASED</span></div><div class="chatbox" id="chat" aria-live="polite"><div class="bot-msg"><b>Hi Junior, what can I help troubleshoot?</b><p>Tell me which app or device is affected, what you expected, and what happened instead. If there’s an error message, include its wording—but never share passwords or MFA codes.</p></div><div class="suggestions" id="assistant-suggestions">${['Outlook is not syncing','Teams camera or microphone issue','Connect to Wi-Fi or VPN','Reset my password'].map(s=>`<button type="button" data-ask="${esc(s)}">${esc(s)}</button>`).join('')}</div><form class="compose" id="ask-form"><input id="ask-input" maxlength="500" autocomplete="off" placeholder="Describe your issue, app, or error message…" aria-label="Describe your IT issue"><button class="btn">Find troubleshooting steps →</button></form></div><p class="assistant-disclaimer">No external AI service is connected. The assistant uses published ENSight guides and may ask you to clarify when a match is uncertain.</p></section>`}
 function requestPage(){
   const samples=[...requests,
     {id:'ENS-2048',title:'Access to shared project folder',category:'Account access',status:'In progress',sample:true},
@@ -584,5 +584,57 @@ document.addEventListener('submit',async e=>{
     editing=null;document.querySelector('#modal-root').innerHTML='';page='Admin';render();toast(isEditing?'Guide updated':'Guide created');
   }
 });
-function ask(text){let words=text.toLowerCase().split(/\W+/).filter(w=>w.length>3);let found=active().map(a=>({...a,score:words.filter(w=>searchableText(a).includes(w)).length})).filter(a=>a.score).sort((a,b)=>b.score-a.score).slice(0,3);let chat=document.querySelector('#chat');if(!chat)return;let matches=found.length?found.map(a=>`<button class="card" style="width:100%;min-height:0;margin-top:8px" data-open="${a.id}"><b>${esc(a.title)}</b><br><small>${esc(a.category)} · ${esc(a.time)} read</small></button>`).join(''):'<p>No close match in the demo guides. Try another description or contact IT.';chat.insertAdjacentHTML('beforeend',`<div class="msg-user">${esc(text)}</div><div class="bot-msg">I found a few guides that may help. Start with the closest match.${matches}</div>`);document.querySelector('#ask-input').value=''}
+const assistantStopWords=new Set(['a','an','and','are','as','at','be','but','by','can','could','did','do','does','for','from','get','have','help','how','i','in','is','it','me','my','of','on','or','please','should','some','tell','that','the','their','there','this','to','was','we','what','when','where','which','with','would','you','your','not','no','t','s','isn','doesn','wasn','don']);
+const assistantWordForms={sync:'sync',syncing:'sync',synced:'sync',synchronise:'sync',synchronised:'sync',synchronising:'sync',synchronize:'sync',synchronized:'sync',synchronizing:'sync',wifi:'wifi',wireless:'wifi',signin:'account',login:'account',logon:'account',printing:'print',printer:'print',printed:'print',installing:'install',installed:'install',installation:'install',disconnecting:'disconnect',disconnected:'disconnect',disconnects:'disconnect'};
+function assistantNormalize(value){return String(value||'').toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\bwi[\s-]?fi\b/g,'wifi').replace(/\be[\s-]?mail\b/g,'email').replace(/\bsign[\s-]?in\b/g,'signin').replace(/[^a-z0-9]+/g,' ').trim()}
+function assistantTokens(value){return assistantNormalize(value).split(/\s+/).filter(term=>term.length>2&&!assistantStopWords.has(term)).map(term=>assistantWordForms[term]||term)}
+function assistantQueryTerms(value){
+  const normalized=assistantNormalize(value),terms=new Set(assistantTokens(value));
+  for(const item of applicationLookups){
+    const mentioned=[item.name,...item.aliases].some(alias=>` ${normalized} `.includes(` ${assistantNormalize(alias)} `));
+    if(mentioned)for(const term of assistantTokens(`${item.name} ${item.category}`))terms.add(term)
+  }
+  return [...terms]
+}
+function assistantTokenMatch(term,fieldTerms){return fieldTerms.some(fieldTerm=>fieldTerm===term||fieldTerm.length>3&&fieldTerm.startsWith(term)||term.length>3&&term.startsWith(fieldTerm))}
+function assistantGuideMatches(queryText){
+  const query=assistantNormalize(queryText),terms=assistantQueryTerms(queryText);
+  if(!terms.length)return [];
+  const relatedCategories=new Set(lookupResults(queryText).map(item=>item.category));
+  return active().map(article=>{
+    const title=assistantTokens(article.title),topic=assistantTokens(article.topic),keywords=assistantTokens(keywordList(article).join(' ')),summary=assistantTokens(article.summary),steps=assistantTokens((article.steps||[]).join(' ')),category=assistantTokens(article.category);
+    let score=0,matchCount=0;
+    for(const term of terms){
+      const points=[[title,5],[topic,4.5],[keywords,4.5],[summary,2.5],[steps,1.5],[category,1]];
+      const weight=Math.max(0,...points.filter(([field])=>assistantTokenMatch(term,field)).map(([,value])=>value));
+      if(weight){score+=weight;matchCount++}
+    }
+    const titlePhrase=assistantNormalize(article.title),topicPhrase=assistantNormalize(article.topic);
+    const exactTitle=titlePhrase.length>3&&query.includes(titlePhrase);
+    const exactTopic=topic.length>0&&topic.every(term=>terms.includes(term));
+    if(exactTitle)score+=5;
+    if(exactTopic)score+=3;
+    if(relatedCategories.has(article.category))score+=0.5;
+    return {article,score,matchCount,exactTitle,exactTopic}
+  }).filter(result=>result.score>=1.5).sort((a,b)=>b.score-a.score||b.matchCount-a.matchCount||actualUses(b.article)-actualUses(a.article)).slice(0,4)
+}
+function assistantGuideChoice(article){
+  return `<button type="button" class="assistant-guide-match" data-open="${esc(article.id)}"><span class="assistant-guide-meta">${esc(article.category)} · ${esc(article.time)} read</span><b>${esc(article.title)}</b><p>${esc(article.summary)}</p><span class="assistant-guide-link">Open guide →</span></button>`
+}
+function assistantReply(queryText){
+  const matches=assistantGuideMatches(queryText),top=matches[0];
+  if(!top||top.score<2)return `<div class="bot-msg assistant-reply"><span class="assistant-reply-label">LET’S NARROW IT DOWN</span><p>I couldn’t find a close match in the published guides yet. Tell me the app or device, what you were trying to do, and the exact message or behavior you see. Leave out passwords, MFA codes, and other sensitive details.</p><div class="assistant-suggestions">${['Outlook is not syncing','Teams camera or microphone issue','Connect to Wi-Fi or VPN','Reset my password'].map(s=>`<button type="button" data-ask="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`;
+  const next=matches[1],uncertain=top.score<5&&top.matchCount<2||Boolean(next&&top.score-next.score<1.5&&top.score<8);
+  if(uncertain)return `<div class="bot-msg assistant-reply"><span class="assistant-reply-label">POSSIBLE MATCHES</span><p>I found a few guides that may be related, but I need one more detail before recommending steps. Which of these best describes the issue?</p><div class="assistant-guide-list">${matches.slice(0,3).map(result=>assistantGuideChoice(result.article)).join('')}</div><p class="assistant-follow-up">You can also tell me the app or device and any error message you see.</p></div>`;
+  const article=top.article,steps=article.steps||[];
+  return `<div class="bot-msg assistant-reply"><div class="assistant-answer-heading"><div><span class="assistant-reply-label">BEST MATCH · ${esc(article.category)}</span><h3>${esc(article.title)}</h3></div><span class="assistant-guide-meta">${esc(article.time)} read</span></div><p class="assistant-answer-summary">${esc(article.summary)}</p><div class="assistant-answer-steps"><b>Try these steps</b><ol>${steps.map(step=>`<li>${esc(step)}</li>`).join('')}</ol></div><p class="assistant-follow-up">Try the first step and tell me what happens. If the issue continues, open the full guide for more context or contact the IT Service Desk.</p><button type="button" class="btn assistant-open-guide" data-open="${esc(article.id)}">Open full guide →</button><small class="assistant-source-note">These steps are taken from the published ENSight guide.</small></div>`
+}
+function ask(text){
+  const queryText=String(text||'').trim(),chat=document.querySelector('#chat');
+  if(!chat||!queryText)return;
+  document.querySelector('#assistant-suggestions')?.remove();
+  chat.insertAdjacentHTML('beforeend',`<div class="msg-user">${esc(queryText)}</div>${assistantReply(queryText)}`);
+  const input=document.querySelector('#ask-input');if(input)input.value='';
+  chat.lastElementChild?.scrollIntoView({block:'nearest',behavior:motionLevel===2?'smooth':'auto'})
+}
 document.querySelectorAll('[data-page]').forEach(()=>{});document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();document.querySelector('#global-search').focus()}});initializeDatabase();
