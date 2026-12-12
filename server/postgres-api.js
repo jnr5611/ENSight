@@ -1,0 +1,806 @@
+import { createHash, randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { promisify } from 'node:util';
+import pg from 'pg';
+
+const { Pool } = pg;
+const scrypt = promisify(scryptCallback);
+const sessionLifetimeMs = 8 * 60 * 60 * 1000;
+const loginWindowMs = 15 * 60 * 1000;
+const maxLoginAttempts = 10;
+
+function httpError(status, message) {
+  const error = new Error(message);
+  error.statusCode = status;
+  return error;
+}
+
+function jsonResponse(response, status, payload) {
+  response.statusCode = status;
+  response.setHeader('Content-Type', 'application/json; charset=utf-8');
+  response.setHeader('Cache-Control', 'no-store');
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.end(JSON.stringify(payload));
+}
+
+function readRequestBody(request) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    request.on('data', chunk => {
+      size += chunk.length;
+      if (size > 4 * 1024 * 1024) {
+        reject(httpError(413, 'Request body is too large'));
+        request.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on('end', () => {
+      try {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          reject(httpError(400, 'Request body must be a JSON object'));
+          return;
+        }
+        resolve(body);
+      } catch {
+        reject(httpError(400, 'Request body must be valid JSON'));
+      }
+    });
+    request.on('error', reject);
+  });
+}
+
+function text(value, name, { required = false, max = 2000 } = {}) {
+  const result = String(value ?? '').trim();
+  if (required && !result) throw httpError(400, `${name} is required`);
+  if (result.length > max) throw httpError(400, `${name} is too long`);
+  return result;
+}
+
+function arrayOfText(value, name, { maxItems = 1000, maxLength = 2000 } = {}) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw httpError(400, `${name} must be a list`);
+  return value.slice(0, maxItems).map(item => text(item, name, { max: maxLength })).filter(Boolean);
+}
+
+function normalizeUsername(value) {
+  const username = text(value, 'Username', { required: true, max: 64 }).toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._@-]{2,63}$/.test(username)) {
+    throw httpError(400, 'Username must be 3–64 characters and use letters, numbers, ., _, @, or -');
+  }
+  return username;
+}
+
+function validatePassword(value) {
+  if (typeof value !== 'string' || value.length < 12 || value.length > 256) {
+    throw httpError(400, 'Password must be between 12 and 256 characters');
+  }
+  return value;
+}
+
+async function hashPassword(password) {
+  const salt = randomBytes(16);
+  const derived = await scrypt(password, salt, 64);
+  return `scrypt$${salt.toString('base64url')}$${derived.toString('base64url')}`;
+}
+
+async function verifyPassword(password, storedHash) {
+  const [algorithm, saltText, hashText] = String(storedHash || '').split('$');
+  if (algorithm !== 'scrypt' || !saltText || !hashText) return false;
+  const expected = Buffer.from(hashText, 'base64url');
+  if (expected.length !== 64) return false;
+  const actual = await scrypt(password, Buffer.from(saltText, 'base64url'), expected.length);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+function tokenHash(token) {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function sessionCookie(token, maxAge) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  return `ensight_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`;
+}
+
+function readCookie(request, name) {
+  const value = request.headers.cookie || '';
+  const pair = value.split(';').map(part => part.trim()).find(part => part.startsWith(`${name}=`));
+  return pair ? pair.slice(name.length + 1) : '';
+}
+
+function ensureSameOrigin(request) {
+  const origin = request.headers.origin;
+  if (!origin) return;
+  try {
+    if (new URL(origin).host !== request.headers.host) {
+      throw httpError(403, 'Cross-origin requests are not allowed');
+    }
+  } catch (error) {
+    if (error.statusCode) throw error;
+    throw httpError(403, 'Request origin is invalid');
+  }
+}
+
+async function createSchema(pool) {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS categories(
+      name TEXT PRIMARY KEY,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS guides(
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL REFERENCES categories(name),
+      topic TEXT NOT NULL DEFAULT '',
+      summary TEXT NOT NULL DEFAULT '',
+      steps_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+      keywords_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+      video_id TEXT NOT NULL DEFAULT '',
+      video_title TEXT NOT NULL DEFAULT '',
+      video_source TEXT NOT NULL DEFAULT '',
+      video_duration TEXT NOT NULL DEFAULT '',
+      time TEXT NOT NULL DEFAULT '3 min',
+      views INTEGER NOT NULL DEFAULT 0,
+      updated TEXT NOT NULL DEFAULT '',
+      archived BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS guide_usage(
+      guide_id TEXT PRIMARY KEY REFERENCES guides(id) ON DELETE CASCADE,
+      opens INTEGER NOT NULL DEFAULT 0 CHECK(opens >= 0),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS guide_feedback(
+      guide_id TEXT PRIMARY KEY REFERENCES guides(id) ON DELETE CASCADE,
+      rating TEXT NOT NULL CHECK(rating IN ('yes','partly','no')),
+      reason TEXT NOT NULL DEFAULT '',
+      comment TEXT NOT NULL DEFAULT '',
+      submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS requests(
+      id TEXT PRIMARY KEY,
+      type TEXT NOT NULL DEFAULT 'support',
+      title TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      steps_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+      video_id TEXT NOT NULL DEFAULT '',
+      video_title TEXT NOT NULL DEFAULT '',
+      video_source TEXT NOT NULL DEFAULT '',
+      video_duration TEXT NOT NULL DEFAULT '',
+      submitted_by TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
+      priority TEXT NOT NULL DEFAULT 'Normal',
+      status TEXT NOT NULL DEFAULT 'New',
+      assignee TEXT NOT NULL DEFAULT 'Unassigned',
+      updated TEXT NOT NULL DEFAULT '',
+      unread BOOLEAN NOT NULL DEFAULT TRUE,
+      published_guide_id TEXT NOT NULL DEFAULT '',
+      archived BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS app_metadata(
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS app_users(
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE,
+      role TEXT NOT NULL CHECK(role IN ('admin','employee')),
+      password_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS auth_sessions(
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+      expires_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS auth_sessions_expiry_idx ON auth_sessions(expires_at);
+  `);
+
+  const adminUsername = process.env.ENSIGHT_ADMIN_USERNAME;
+  const adminPassword = process.env.ENSIGHT_ADMIN_PASSWORD;
+  if (Boolean(adminUsername) !== Boolean(adminPassword)) {
+    throw new Error('Set both ENSIGHT_ADMIN_USERNAME and ENSIGHT_ADMIN_PASSWORD to bootstrap the first admin');
+  }
+  if (adminUsername && adminPassword) {
+    const username = normalizeUsername(adminUsername);
+    const passwordHash = await hashPassword(validatePassword(adminPassword));
+    const result = await pool.query(
+      `INSERT INTO app_users(id,username,role,password_hash) VALUES($1,$2,'admin',$3)
+       ON CONFLICT(username) DO UPDATE SET role='admin',password_hash=EXCLUDED.password_hash
+       RETURNING id`,
+      [randomUUID(), username, passwordHash],
+    );
+    await pool.query('DELETE FROM auth_sessions WHERE user_id=$1', [result.rows[0].id]);
+  }
+}
+
+async function ensureCategory(client, value) {
+  const name = text(value, 'Category', { required: true, max: 40 });
+  await client.query('INSERT INTO categories(name) VALUES($1) ON CONFLICT(name) DO NOTHING', [name]);
+  return name;
+}
+
+async function upsertGuide(client, value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw httpError(400, 'Guide must be an object');
+  const id = text(value.id, 'Guide ID', { required: true, max: 100 });
+  const title = text(value.title, 'Guide title', { required: true, max: 240 });
+  const category = await ensureCategory(client, value.category);
+  const steps = arrayOfText(value.steps, 'Guide steps', { maxItems: 100, maxLength: 4000 });
+  const keywords = Array.isArray(value.keywords)
+    ? arrayOfText(value.keywords, 'Guide keywords', { maxItems: 100, maxLength: 100 })
+    : text(value.keywords || '', 'Guide keywords', { max: 4000 }).split(',').map(item => item.trim()).filter(Boolean);
+  const views = Math.max(0, Math.floor(Number(value.views) || 0));
+  await client.query(
+    `INSERT INTO guides(id,title,category,topic,summary,steps_json,keywords_json,video_id,video_title,video_source,video_duration,time,views,updated,archived)
+     VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$12,$13,$14,$15)
+     ON CONFLICT(id) DO UPDATE SET title=EXCLUDED.title,category=EXCLUDED.category,topic=EXCLUDED.topic,summary=EXCLUDED.summary,
+       steps_json=EXCLUDED.steps_json,keywords_json=EXCLUDED.keywords_json,video_id=EXCLUDED.video_id,video_title=EXCLUDED.video_title,
+       video_source=EXCLUDED.video_source,video_duration=EXCLUDED.video_duration,time=EXCLUDED.time,views=EXCLUDED.views,
+       updated=EXCLUDED.updated,archived=EXCLUDED.archived`,
+    [
+      id, title, category, text(value.topic, 'Guide topic', { max: 200 }),
+      text(value.summary, 'Guide summary', { max: 2000 }), JSON.stringify(steps), JSON.stringify(keywords),
+      text(value.videoId, 'Video ID', { max: 40 }), text(value.videoTitle, 'Video title', { max: 240 }),
+      text(value.videoSource, 'Video source', { max: 160 }), text(value.videoDuration, 'Video duration', { max: 40 }),
+      text(value.time || '3 min', 'Read time', { max: 40 }), views,
+      text(value.updated, 'Updated label', { max: 80 }), Boolean(value.archived),
+    ],
+  );
+}
+
+async function upsertRequest(client, value, { insertOnly = false } = {}) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw httpError(400, 'Request must be an object');
+  const id = text(value.id, 'Request ID', { required: true, max: 100 });
+  const videoId = text(value.videoId, 'Video ID', { max: 11 });
+  if (videoId && !/^[A-Za-z0-9_-]{11}$/.test(videoId)) throw httpError(400, 'Video ID is invalid');
+  await client.query(
+    `INSERT INTO requests(id,type,title,category,description,steps_json,video_id,video_title,video_source,video_duration,submitted_by,email,priority,status,assignee,updated,unread,published_guide_id,archived)
+     VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+     ON CONFLICT(id) ${insertOnly ? 'DO NOTHING' : `DO UPDATE SET type=EXCLUDED.type,title=EXCLUDED.title,category=EXCLUDED.category,
+       description=EXCLUDED.description,steps_json=EXCLUDED.steps_json,video_id=EXCLUDED.video_id,video_title=EXCLUDED.video_title,
+       video_source=EXCLUDED.video_source,video_duration=EXCLUDED.video_duration,submitted_by=EXCLUDED.submitted_by,email=EXCLUDED.email,
+       priority=EXCLUDED.priority,status=EXCLUDED.status,assignee=EXCLUDED.assignee,updated=EXCLUDED.updated,unread=EXCLUDED.unread,
+       published_guide_id=EXCLUDED.published_guide_id,archived=EXCLUDED.archived`}`,
+    [
+      id, text(value.type || 'support', 'Request type', { max: 80 }),
+      text(value.title, 'Request title', { required: true, max: 240 }),
+      text(value.category, 'Request category', { max: 100 }),
+      text(value.description, 'Request description', { max: 4000 }),
+      JSON.stringify(arrayOfText(value.steps, 'Request steps', { maxItems: 100, maxLength: 2000 })),
+      videoId, text(value.videoTitle, 'Video title', { max: 240 }), text(value.videoSource, 'Video source', { max: 160 }),
+      text(value.videoDuration, 'Video duration', { max: 40 }), text(value.submittedBy, 'Submitter', { max: 160 }),
+      text(value.email, 'Email', { max: 254 }), text(value.priority || 'Normal', 'Priority', { max: 40 }),
+      text(value.status || 'New', 'Status', { max: 60 }), text(value.assignee || 'Unassigned', 'Assignee', { max: 160 }),
+      text(value.updated, 'Updated label', { max: 80 }), value.unread === undefined ? true : Boolean(value.unread),
+      text(value.publishedGuideId || '', 'Published guide ID', { max: 100 }), Boolean(value.archived),
+    ],
+  );
+}
+
+async function upsertFeedback(client, id, value) {
+  const guideId = text(id, 'Guide ID', { required: true, max: 100 });
+  const entry = typeof value === 'string' ? { rating: value } : value;
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw httpError(400, 'Feedback must be an object');
+  const rating = text(entry.rating, 'Feedback rating', { required: true, max: 20 });
+  if (!['yes', 'partly', 'no'].includes(rating)) throw httpError(400, 'Feedback rating is invalid');
+  await client.query(
+    `INSERT INTO guide_feedback(guide_id,rating,reason,comment,submitted_at) VALUES($1,$2,$3,$4,$5::timestamptz)
+     ON CONFLICT(guide_id) DO UPDATE SET rating=EXCLUDED.rating,reason=EXCLUDED.reason,comment=EXCLUDED.comment,submitted_at=EXCLUDED.submitted_at`,
+    [
+      guideId, rating, text(entry.reason, 'Feedback reason', { max: 240 }),
+      text(entry.comment, 'Feedback comment', { max: 600 }),
+      text(entry.submittedAt || new Date().toISOString(), 'Feedback date', { max: 80 }),
+    ],
+  );
+}
+
+async function transaction(pool, callback) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await callback(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function metadata(client, key) {
+  const result = await client.query('SELECT value FROM app_metadata WHERE key=$1', [key]);
+  return result.rows[0]?.value || '';
+}
+
+async function analytics(client) {
+  const [guideCount, totalOpens, usedGuides, feedbackStats, requestStats, topGuides, categoryUsage, recentFeedback] = await Promise.all([
+    client.query('SELECT COUNT(*) AS count FROM guides WHERE archived=FALSE'),
+    client.query('SELECT COALESCE(SUM(opens),0) AS count FROM guide_usage WHERE guide_id IN (SELECT id FROM guides WHERE archived=FALSE)'),
+    client.query('SELECT COUNT(*) AS count FROM guide_usage WHERE opens>0 AND guide_id IN (SELECT id FROM guides WHERE archived=FALSE)'),
+    client.query(`SELECT COUNT(*) AS count,
+      COUNT(*) FILTER (WHERE rating='yes') AS helpful,
+      COUNT(*) FILTER (WHERE rating='partly') AS partly,
+      COUNT(*) FILTER (WHERE rating='no') AS "notHelpful" FROM guide_feedback`),
+    client.query(`SELECT COUNT(*) FILTER (WHERE type='support' AND status!='Resolved') AS open,
+      COUNT(*) FILTER (WHERE type='support' AND status='Resolved') AS resolved FROM requests`),
+    client.query(`SELECT g.id,g.title,g.category,u.opens FROM guide_usage u JOIN guides g ON g.id=u.guide_id
+      WHERE g.archived=FALSE AND u.opens>0 ORDER BY u.opens DESC,g.title ASC LIMIT 5`),
+    client.query(`SELECT c.name AS category,COUNT(DISTINCT g.id) AS "guideCount",COALESCE(SUM(u.opens),0) AS opens
+      FROM categories c LEFT JOIN guides g ON g.category=c.name AND g.archived=FALSE
+      LEFT JOIN guide_usage u ON u.guide_id=g.id GROUP BY c.name,c.created_at ORDER BY c.created_at,c.name`),
+    client.query(`SELECT f.guide_id AS id,COALESCE(g.title,'Guide feedback') AS title,f.rating,f.reason,f.comment,f.submitted_at AS "submittedAt"
+      FROM guide_feedback f LEFT JOIN guides g ON g.id=f.guide_id ORDER BY f.submitted_at DESC LIMIT 6`),
+  ]);
+  const feedbackCount = Number(feedbackStats.rows[0].count) || 0;
+  const helpful = Number(feedbackStats.rows[0].helpful) || 0;
+  return {
+    guideCount: Number(guideCount.rows[0].count) || 0,
+    totalOpens: Number(totalOpens.rows[0].count) || 0,
+    usedGuides: Number(usedGuides.rows[0].count) || 0,
+    feedbackCount, helpful, partly: Number(feedbackStats.rows[0].partly) || 0,
+    notHelpful: Number(feedbackStats.rows[0].notHelpful) || 0,
+    helpfulRate: feedbackCount ? Math.round(helpful / feedbackCount * 100) : null,
+    openRequests: Number(requestStats.rows[0].open) || 0,
+    resolvedRequests: Number(requestStats.rows[0].resolved) || 0,
+    topGuides: topGuides.rows,
+    categoryUsage: categoryUsage.rows.map(row => ({ ...row, guideCount: Number(row.guideCount), opens: Number(row.opens) })),
+    recentFeedback: recentFeedback.rows,
+  };
+}
+
+async function readState(client) {
+  const [categoryRows, guideRows, usageRows, feedbackRows, requestRows, initialized, migration] = await Promise.all([
+    client.query('SELECT name FROM categories ORDER BY created_at,name'),
+    client.query(`SELECT id,title,category,topic,summary,steps_json,keywords_json,video_id,video_title,video_source,video_duration,time,views,updated,archived
+      FROM guides ORDER BY created_at,id`),
+    client.query('SELECT guide_id,opens FROM guide_usage'),
+    client.query('SELECT guide_id,rating,reason,comment,submitted_at FROM guide_feedback'),
+    client.query(`SELECT id,type,title,category,description,steps_json,video_id,video_title,video_source,video_duration,submitted_by,email,priority,status,assignee,updated,unread,published_guide_id,archived
+      FROM requests ORDER BY created_at DESC,id DESC`),
+    client.query('SELECT EXISTS(SELECT 1 FROM guides) AS initialized'),
+    metadata(client, 'browser_storage_migrated'),
+  ]);
+  const articles = guideRows.rows.map(row => ({
+    id: row.id, title: row.title, category: row.category, topic: row.topic, summary: row.summary,
+    steps: row.steps_json, keywords: row.keywords_json, videoId: row.video_id, videoTitle: row.video_title,
+    videoSource: row.video_source, videoDuration: row.video_duration, time: row.time, views: row.views,
+    updated: row.updated, archived: row.archived,
+  }));
+  const usage = Object.fromEntries(usageRows.rows.map(row => [row.guide_id, row.opens]));
+  const feedback = Object.fromEntries(feedbackRows.rows.map(row => [row.guide_id, {
+    rating: row.rating, reason: row.reason, comment: row.comment, submittedAt: row.submitted_at,
+  }]));
+  const requests = requestRows.rows.map(row => ({
+    id: row.id, type: row.type, title: row.title, category: row.category, description: row.description,
+    steps: row.steps_json, videoId: row.video_id, videoTitle: row.video_title, videoSource: row.video_source,
+    videoDuration: row.video_duration, submittedBy: row.submitted_by, email: row.email,
+    priority: row.priority, status: row.status, assignee: row.assignee, updated: row.updated,
+    unread: row.unread, publishedGuideId: row.published_guide_id, archived: row.archived,
+  }));
+  return {
+    categories: categoryRows.rows.map(row => row.name), articles, usage, feedback, requests,
+    analytics: await analytics(client), initialized: initialized.rows[0].initialized,
+    migrationComplete: migration === '1',
+  };
+}
+
+async function seedDatabase(pool, value) {
+  if (!value || typeof value !== 'object' || !Array.isArray(value.categories) || !Array.isArray(value.articles)) {
+    throw httpError(400, 'Initial guide data is invalid');
+  }
+  await transaction(pool, async client => {
+    const result = await client.query('SELECT COUNT(*) AS count FROM guides');
+    if (Number(result.rows[0].count) > 0) return;
+    for (const category of value.categories) await ensureCategory(client, category);
+    for (const article of value.articles) await upsertGuide(client, article);
+  });
+}
+
+async function seedGuideReviewSamples(pool) {
+  await transaction(pool, async client => {
+    if (await metadata(client, 'guide_review_samples_seeded') === '1') return;
+    const guides = [
+      { id: 'demo-review-guide-approved', title: 'Reconnect to the ENS VPN', category: 'Connectivity', topic: 'VPN connection', summary: 'Reconnect using the approved ENS VPN profile after checking your internet connection.', steps: ['Confirm that you can open a trusted website without the VPN.', 'Disconnect the current VPN session, then select the ENS VPN profile.', 'Sign in using your normal work account and complete the MFA prompt.', 'Contact IT if the approved profile is missing or connection errors continue.'], keywords: ['VPN', 'remote access', 'connection'], videoId: '', videoTitle: '', videoSource: '', videoDuration: '', time: '3 min', views: 0, updated: 'Demo sample', archived: false },
+      { id: 'demo-review-guide-archived', title: 'Set up a shared mailbox in Outlook', category: 'Microsoft 365', topic: 'Shared mailbox', summary: 'Add a shared mailbox in Outlook after access has been granted by its owner.', steps: ['Ask the mailbox owner to confirm that access has been granted.', 'Restart Outlook and check whether the mailbox appears automatically.', 'If it is still missing, contact IT with the mailbox name.'], keywords: ['Outlook', 'shared mailbox'], videoId: '', videoTitle: '', videoSource: '', videoDuration: '', time: '3 min', views: 0, updated: 'Demo sample', archived: true },
+    ];
+    const suggestions = [
+      { id: 'DEMO-REVIEW-APPROVED', title: guides[0].title, category: guides[0].category, description: guides[0].summary, steps: guides[0].steps, status: 'Approved', publishedGuideId: guides[0].id, archived: false },
+      { id: 'DEMO-REVIEW-DENIED', title: 'Add a personal email account to Outlook', category: 'Microsoft 365', description: 'This demo suggestion is retained as an example of a denied submission.', steps: ['Use the managed ENS account for work communications.', 'Contact IT if you need access to another approved mailbox.'], status: 'Denied', publishedGuideId: '', archived: false },
+      { id: 'DEMO-REVIEW-ARCHIVED-APPROVED', title: guides[1].title, category: guides[1].category, description: guides[1].summary, steps: guides[1].steps, status: 'Approved', publishedGuideId: guides[1].id, archived: true },
+      { id: 'DEMO-REVIEW-ARCHIVED-DENIED', title: 'Choose a printer from the managed catalog', category: 'Printing', description: 'This previously denied demo suggestion has been archived from the review history.', steps: ['Check that the printer is listed in the ENS managed printer catalog.', 'Contact IT if the required printer is not available.'], status: 'Denied', publishedGuideId: '', archived: true },
+    ];
+    for (const guide of guides) {
+      const exists = await client.query('SELECT 1 FROM guides WHERE id=$1', [guide.id]);
+      if (!exists.rowCount) await upsertGuide(client, guide);
+    }
+    for (const suggestion of suggestions) {
+      const exists = await client.query('SELECT 1 FROM requests WHERE id=$1', [suggestion.id]);
+      if (!exists.rowCount) {
+        await upsertRequest(client, {
+          ...suggestion, type: 'knowledge-suggestion', submittedBy: 'Demo employee', email: 'employee@ens.demo',
+          priority: 'Normal', assignee: 'Unassigned', updated: 'Demo sample', unread: false, videoId: '',
+          videoTitle: '', videoSource: '', videoDuration: '',
+        });
+      }
+    }
+    await client.query(
+      `INSERT INTO app_metadata(key,value) VALUES('guide_review_samples_seeded','1')
+       ON CONFLICT(key) DO UPDATE SET value='1'`,
+    );
+  });
+}
+
+async function updateDatabase(pool, value, { migration = false, role = 'admin' } = {}) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw httpError(400, 'Database state is invalid');
+  await transaction(pool, async client => {
+    if (migration && await metadata(client, 'browser_storage_migrated') === '1') return;
+    if (role !== 'admin') {
+      if (value.articles !== undefined || value.categories !== undefined || value.usage !== undefined) {
+        throw httpError(403, 'Only administrators can change guides, categories, and usage');
+      }
+      if (value.requests !== undefined) {
+        if (!Array.isArray(value.requests)) throw httpError(400, 'Requests must be a list');
+        for (const request of value.requests) {
+          const exists = await client.query('SELECT 1 FROM requests WHERE id=$1', [String(request?.id ?? '')]);
+          if (exists.rowCount) continue;
+          if (request?.type !== 'knowledge-suggestion') continue;
+          await upsertRequest(client, {
+            ...request, type: 'knowledge-suggestion', status: 'Pending review', unread: true,
+            publishedGuideId: '', archived: false, assignee: 'Unassigned',
+          }, { insertOnly: true });
+        }
+      }
+      if (value.feedback !== undefined) {
+        if (!value.feedback || typeof value.feedback !== 'object' || Array.isArray(value.feedback)) {
+          throw httpError(400, 'Feedback must be a record');
+        }
+        for (const [id, entry] of Object.entries(value.feedback)) await upsertFeedback(client, id, entry);
+      }
+      return;
+    }
+    if (value.categories !== undefined) {
+      if (!Array.isArray(value.categories)) throw httpError(400, 'Categories must be a list');
+      for (const category of value.categories) await ensureCategory(client, category);
+    }
+    if (value.articles !== undefined) {
+      if (!Array.isArray(value.articles)) throw httpError(400, 'Guides must be a list');
+      for (const article of value.articles) await upsertGuide(client, article);
+    }
+    if (value.requests !== undefined) {
+      if (!Array.isArray(value.requests)) throw httpError(400, 'Requests must be a list');
+      for (const request of value.requests) await upsertRequest(client, request);
+    }
+    if (value.feedback !== undefined) {
+      if (!value.feedback || typeof value.feedback !== 'object' || Array.isArray(value.feedback)) {
+        throw httpError(400, 'Feedback must be a record');
+      }
+      for (const [id, entry] of Object.entries(value.feedback)) await upsertFeedback(client, id, entry);
+    }
+    if (migration && value.usage !== undefined) {
+      if (!value.usage || typeof value.usage !== 'object' || Array.isArray(value.usage)) {
+        throw httpError(400, 'Usage must be a record');
+      }
+      for (const [id, count] of Object.entries(value.usage)) {
+        const opens = Math.max(0, Math.floor(Number(count) || 0));
+        if (opens) {
+          await client.query(
+            `INSERT INTO guide_usage(guide_id,opens) VALUES($1,$2)
+             ON CONFLICT(guide_id) DO UPDATE SET opens=GREATEST(guide_usage.opens,EXCLUDED.opens),updated_at=NOW()`,
+            [text(id, 'Guide ID', { required: true, max: 100 }), opens],
+          );
+        }
+      }
+    }
+    if (migration) {
+      await client.query(
+        `INSERT INTO app_metadata(key,value) VALUES('browser_storage_migrated','1')
+         ON CONFLICT(key) DO UPDATE SET value='1'`,
+      );
+    }
+  });
+}
+
+async function deleteReviewedSuggestion(pool, value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw httpError(400, 'Review deletion details are invalid');
+  const id = text(value.id, 'Suggestion ID', { required: true, max: 100 });
+  const suppliedGuideId = text(value.publishedGuideId || '', 'Published guide ID', { max: 100 });
+  await transaction(pool, async client => {
+    const result = await client.query(
+      `SELECT id,type,title,category,description,steps_json,video_id,video_title,video_source,video_duration,status,published_guide_id
+       FROM requests WHERE id=$1`, [id],
+    );
+    const suggestion = result.rows[0];
+    if (!suggestion || suggestion.type !== 'knowledge-suggestion') throw httpError(404, 'Guide suggestion not found');
+    if (!['Approved', 'Denied'].includes(suggestion.status)) throw httpError(409, 'Only reviewed guide suggestions can be deleted');
+    let guideId = suggestion.published_guide_id;
+    if (suggestion.status === 'Approved') {
+      if (!guideId) {
+        const matches = await client.query(
+          `SELECT id FROM guides WHERE title=$1 AND category=$2 AND summary=$3 AND steps_json=$4::jsonb
+            AND video_id=$5 AND video_title=$6 AND video_source=$7 AND video_duration=$8`,
+          [suggestion.title, suggestion.category, suggestion.description, JSON.stringify(suggestion.steps_json),
+            suggestion.video_id, suggestion.video_title, suggestion.video_source, suggestion.video_duration],
+        );
+        if (matches.rowCount !== 1) throw httpError(409, 'The published guide could not be matched safely');
+        guideId = matches.rows[0].id;
+      }
+      if (suppliedGuideId && suppliedGuideId !== guideId) throw httpError(409, 'The published guide link changed; reload the review queue');
+      const guide = await client.query('SELECT id FROM guides WHERE id=$1', [guideId]);
+      if (!guide.rowCount) throw httpError(409, 'The published guide no longer exists');
+    } else if (suppliedGuideId) {
+      throw httpError(400, 'A denied guide suggestion cannot reference a published guide');
+    }
+    if (guideId) await client.query('DELETE FROM guides WHERE id=$1', [guideId]);
+    await client.query('DELETE FROM requests WHERE id=$1', [id]);
+  });
+}
+
+function publicUser(user) {
+  return { id: user.id, username: user.username, role: user.role, createdAt: user.created_at };
+}
+
+export async function createPostgresApi() {
+  const connectionString = process.env.DATABASE_URL || process.env.ENSIGHT_DATABASE_URL;
+  if (!connectionString) throw new Error('Set DATABASE_URL (or ENSIGHT_DATABASE_URL) to connect ENSight to PostgreSQL');
+  const pool = new Pool({ connectionString, max: 10 });
+  pool.on('error', error => console.error('[ENSight PostgreSQL] Idle client error', error));
+  try {
+    await createSchema(pool);
+  } catch (error) {
+    await pool.end();
+    throw error;
+  }
+  const loginAttempts = new Map();
+  const dummyPasswordHash = await hashPassword(randomBytes(32).toString('base64url'));
+
+  async function authenticatedUser(request) {
+    const token = readCookie(request, 'ensight_session');
+    if (!token) return null;
+    const result = await pool.query(
+      `SELECT u.id,u.username,u.role,u.created_at FROM auth_sessions s JOIN app_users u ON u.id=s.user_id
+       WHERE s.token_hash=$1 AND s.expires_at>NOW()`,
+      [tokenHash(token)],
+    );
+    return result.rows[0] || null;
+  }
+
+  async function requireUser(request) {
+    const user = await authenticatedUser(request);
+    if (!user) throw httpError(401, 'Please sign in to continue');
+    return user;
+  }
+
+  async function requireAdmin(request) {
+    const user = await requireUser(request);
+    if (user.role !== 'admin') throw httpError(403, 'Administrator access is required');
+    return user;
+  }
+
+  async function middleware(request, response, next) {
+    const pathname = new URL(request.url || '/', 'http://localhost').pathname;
+    if (!pathname.startsWith('/api/')) {
+      next();
+      return;
+    }
+    try {
+      if (pathname === '/api/auth/session' && request.method === 'GET') {
+        const user = await authenticatedUser(request);
+        jsonResponse(response, 200, { user: user ? publicUser(user) : null });
+        return;
+      }
+      if (pathname === '/api/auth/login' && request.method === 'POST') {
+        ensureSameOrigin(request);
+        const address = request.socket.remoteAddress || 'unknown';
+        const now = Date.now();
+        if (loginAttempts.size > 10000) {
+          for (const [ip, times] of loginAttempts) {
+            if (!times.some(time => now - time < loginWindowMs)) loginAttempts.delete(ip);
+          }
+        }
+        const recent = (loginAttempts.get(address) || []).filter(time => now - time < loginWindowMs);
+        if (recent.length >= maxLoginAttempts) throw httpError(429, 'Too many sign-in attempts. Try again in 15 minutes.');
+        const body = await readRequestBody(request);
+        const username = normalizeUsername(body.username);
+        const password = typeof body.password === 'string' && body.password.length <= 256 ? body.password : '';
+        const result = await pool.query(
+          'SELECT id,username,role,password_hash,created_at FROM app_users WHERE username=$1',
+          [username],
+        );
+        const user = result.rows[0];
+        const valid = await verifyPassword(password, user?.password_hash || dummyPasswordHash);
+        if (!valid) {
+          recent.push(now);
+          loginAttempts.set(address, recent);
+          throw httpError(401, 'Username or password is incorrect');
+        }
+        loginAttempts.delete(address);
+        const token = randomBytes(32).toString('base64url');
+        await pool.query('DELETE FROM auth_sessions WHERE expires_at<=NOW()');
+        await pool.query(
+          'INSERT INTO auth_sessions(token_hash,user_id,expires_at) VALUES($1,$2,$3)',
+          [tokenHash(token), user.id, new Date(now + sessionLifetimeMs)],
+        );
+        response.setHeader('Set-Cookie', sessionCookie(token, sessionLifetimeMs / 1000));
+        jsonResponse(response, 200, { user: publicUser(user) });
+        return;
+      }
+      if (pathname === '/api/auth/logout' && request.method === 'POST') {
+        ensureSameOrigin(request);
+        const token = readCookie(request, 'ensight_session');
+        if (token) await pool.query('DELETE FROM auth_sessions WHERE token_hash=$1', [tokenHash(token)]);
+        response.setHeader('Set-Cookie', sessionCookie('', 0));
+        jsonResponse(response, 200, { ok: true });
+        return;
+      }
+
+      const user = await requireUser(request);
+      if (pathname === '/api/users' && request.method === 'GET') {
+        await requireAdmin(request);
+        const result = await pool.query('SELECT id,username,role,created_at FROM app_users ORDER BY username');
+        jsonResponse(response, 200, { users: result.rows.map(publicUser) });
+        return;
+      }
+      if (pathname === '/api/users' && request.method === 'POST') {
+        ensureSameOrigin(request);
+        await requireAdmin(request);
+        const body = await readRequestBody(request);
+        const username = normalizeUsername(body.username);
+        const passwordHash = await hashPassword(validatePassword(body.password));
+        const role = body.role === 'admin' ? 'admin' : body.role === 'employee' ? 'employee' : null;
+        if (!role) throw httpError(400, 'Choose a valid account role');
+        try {
+          const result = await pool.query(
+            'INSERT INTO app_users(id,username,role,password_hash) VALUES($1,$2,$3,$4) RETURNING id,username,role,created_at',
+            [randomUUID(), username, role, passwordHash],
+          );
+          jsonResponse(response, 201, { user: publicUser(result.rows[0]) });
+        } catch (error) {
+          if (error.code === '23505') throw httpError(409, 'That username is already in use');
+          throw error;
+        }
+        return;
+      }
+      if (pathname === '/api/state' && request.method === 'GET') {
+        jsonResponse(response, 200, await readState(pool));
+        return;
+      }
+      if (pathname === '/api/seed' && request.method === 'POST') {
+        await requireAdmin(request);
+        await seedDatabase(pool, await readRequestBody(request));
+        jsonResponse(response, 200, await readState(pool));
+        return;
+      }
+      if (pathname === '/api/guide-review-samples' && request.method === 'POST') {
+        await requireAdmin(request);
+        await seedGuideReviewSamples(pool);
+        jsonResponse(response, 200, await readState(pool));
+        return;
+      }
+      if (pathname === '/api/migrate' && request.method === 'POST') {
+        await requireAdmin(request);
+        await updateDatabase(pool, await readRequestBody(request), { migration: true });
+        jsonResponse(response, 200, await readState(pool));
+        return;
+      }
+      if (pathname === '/api/state' && request.method === 'PUT') {
+        ensureSameOrigin(request);
+        await updateDatabase(pool, await readRequestBody(request), { role: user.role });
+        jsonResponse(response, 200, await readState(pool));
+        return;
+      }
+      if (pathname === '/api/review-delete' && request.method === 'POST') {
+        ensureSameOrigin(request);
+        await requireAdmin(request);
+        await deleteReviewedSuggestion(pool, await readRequestBody(request));
+        jsonResponse(response, 200, await readState(pool));
+        return;
+      }
+      if (pathname === '/api/guide-open' && request.method === 'POST') {
+        ensureSameOrigin(request);
+        const body = await readRequestBody(request);
+        const id = text(body.id, 'Guide ID', { required: true, max: 100 });
+        const result = await pool.query('SELECT id FROM guides WHERE id=$1 AND archived=FALSE', [id]);
+        if (!result.rowCount) throw httpError(404, 'Guide not found');
+        await pool.query(
+          `INSERT INTO guide_usage(guide_id,opens) VALUES($1,1)
+           ON CONFLICT(guide_id) DO UPDATE SET opens=guide_usage.opens+1,updated_at=NOW()`,
+          [id],
+        );
+        const state = await readState(pool);
+        jsonResponse(response, 200, { usage: state.usage, analytics: state.analytics });
+        return;
+      }
+      if (pathname.startsWith('/api/')) {
+        jsonResponse(response, 404, { error: 'PostgreSQL API route not found' });
+        return;
+      }
+      next();
+    } catch (error) {
+      if (error.statusCode) {
+        jsonResponse(response, error.statusCode, { error: error.message });
+        return;
+      }
+      console.error('[ENSight PostgreSQL]', error);
+      jsonResponse(response, 500, { error: 'PostgreSQL operation failed' });
+    }
+  }
+
+  return { middleware, close: () => pool.end() };
+}
+
+export async function importSqliteDatabase(sqlitePath) {
+  const connectionString = process.env.DATABASE_URL || process.env.ENSIGHT_DATABASE_URL;
+  if (!connectionString) throw new Error('Set DATABASE_URL (or ENSIGHT_DATABASE_URL) to connect ENSight to PostgreSQL');
+  if (!existsSync(sqlitePath)) throw new Error(`SQLite database file was not found: ${sqlitePath}`);
+  const sqlite = new DatabaseSync(sqlitePath, { readOnly: true });
+  const pool = new Pool({ connectionString, max: 2 });
+  try {
+    await createSchema(pool);
+    const existing = await pool.query(`SELECT
+      (SELECT COUNT(*) FROM categories) AS categories,
+      (SELECT COUNT(*) FROM guides) AS guides,
+      (SELECT COUNT(*) FROM guide_usage) AS usage,
+      (SELECT COUNT(*) FROM guide_feedback) AS feedback,
+      (SELECT COUNT(*) FROM requests) AS requests,
+      (SELECT COUNT(*) FROM app_metadata) AS metadata`);
+    if (Object.values(existing.rows[0]).some(count => Number(count) > 0)) {
+      throw new Error('PostgreSQL already contains app data; import stopped without changing either database');
+    }
+    const oldCategories = sqlite.prepare('SELECT name FROM categories ORDER BY rowid').all();
+    const oldGuides = sqlite.prepare('SELECT * FROM guides ORDER BY rowid').all();
+    const oldUsage = sqlite.prepare('SELECT guide_id,opens FROM guide_usage').all();
+    const oldFeedback = sqlite.prepare('SELECT guide_id,rating,reason,comment,submitted_at FROM guide_feedback').all();
+    const oldRequests = sqlite.prepare('SELECT * FROM requests ORDER BY rowid').all();
+    const oldMetadata = sqlite.prepare('SELECT key,value FROM app_metadata').all();
+    const parse = (value, fallback) => {
+      try { return JSON.parse(value); } catch { return fallback; }
+    };
+
+    await transaction(pool, async client => {
+      for (const category of oldCategories) await ensureCategory(client, category.name);
+      for (const row of oldGuides) {
+        await upsertGuide(client, {
+          id: row.id, title: row.title, category: row.category, topic: row.topic, summary: row.summary,
+          steps: parse(row.steps_json, []), keywords: parse(row.keywords_json, []), videoId: row.video_id,
+          videoTitle: row.video_title, videoSource: row.video_source, videoDuration: row.video_duration,
+          time: row.time, views: row.views, updated: row.updated, archived: Boolean(row.archived),
+        });
+      }
+      for (const row of oldUsage) {
+        await client.query('INSERT INTO guide_usage(guide_id,opens) VALUES($1,$2) ON CONFLICT(guide_id) DO NOTHING', [row.guide_id, row.opens]);
+      }
+      for (const row of oldFeedback) {
+        await upsertFeedback(client, row.guide_id, {
+          rating: row.rating, reason: row.reason, comment: row.comment, submittedAt: row.submitted_at,
+        });
+      }
+      for (const row of oldRequests) {
+        await upsertRequest(client, {
+          id: row.id, type: row.type, title: row.title, category: row.category, description: row.description,
+          steps: parse(row.steps_json, []), videoId: row.video_id, videoTitle: row.video_title,
+          videoSource: row.video_source, videoDuration: row.video_duration, submittedBy: row.submitted_by,
+          email: row.email, priority: row.priority, status: row.status, assignee: row.assignee, updated: row.updated,
+          unread: Boolean(row.unread), publishedGuideId: row.published_guide_id, archived: Boolean(row.archived),
+        });
+      }
+      for (const row of oldMetadata) {
+        await client.query(
+          'INSERT INTO app_metadata(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING',
+          [row.key, row.value],
+        );
+      }
+    });
+    return { categories: oldCategories.length, guides: oldGuides.length, requests: oldRequests.length };
+  } finally {
+    sqlite.close();
+    await pool.end();
+  }
+}
