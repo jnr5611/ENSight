@@ -13,16 +13,11 @@ npm run dev
 
 `ENSIGHT_DATABASE_URL` is also accepted instead of `DATABASE_URL`. The database schema is created automatically. The configured admin account is bootstrapped on startup; administrators can create employee or additional admin accounts from **Settings → Account management**. Passwords are stored as salted scrypt hashes, and sign-in sessions use expiring, HttpOnly cookies. Never commit database URLs or credentials.
 
-### Local demo accounts
+### Account provisioning
 
-These public demo credentials are for local testing only. Do not use them on a hosted or production system.
+There are no built-in or shared demo credentials. Set a unique administrator username and password in your ignored local `.env` file using `ENSIGHT_ADMIN_USERNAME` and `ENSIGHT_ADMIN_PASSWORD`. After signing in, administrators can create employee accounts in **Settings → Account management**. Never put passwords in documentation, source control, or shared chat.
 
-| Role | Username | Password | Setup |
-| --- | --- | --- | --- |
-| Administrator | `admin` | `EnsightAdmin2026!` | Set these as `ENSIGHT_ADMIN_USERNAME` and `ENSIGHT_ADMIN_PASSWORD` in `.env`. |
-| Employee | `employee` | `EnsightUser2026!` | After signing in as admin, create this account in **Settings → Account management**. |
-
-Change both passwords before deploying the app anywhere accessible to others.
+This version uses app-managed username/password accounts. Microsoft Entra single sign-on is not configured in this branding-focused update.
 
 The first admin sign-in initializes the guide library. Existing browser-stored records are imported once after that sign-in. To preserve records from the previous local SQLite database, back it up and import it into an empty PostgreSQL database before starting the app:
 
