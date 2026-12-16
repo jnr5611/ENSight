@@ -545,6 +545,54 @@ body.app-mode .digest-guide small,body.app-mode .digest-guide>span:last-child,bo
 body.app-mode .digest-guide>span:last-child{flex:none;color:#65571b;font-weight:650}
 body.app-mode .digest-note{display:block;line-height:1.5}
 @media(max-width:680px){body.app-mode .weekly-digest-banner{align-items:flex-start;flex-direction:column;gap:12px;padding:15px}body.app-mode .weekly-digest-banner .btn{align-self:flex-start}}
+html,body{overflow-x:hidden}
+body.app-mode{overflow-x:hidden}
+body.app-mode .main,body.app-mode #app,body.app-mode .topbar{min-width:0}
+body.app-mode .main{width:calc(100% - 248px);max-width:100%}
+body.app-mode #app>*{min-width:0}
+body.app-mode h1,body.app-mode h2,body.app-mode h3,body.app-mode p,body.app-mode b,body.app-mode small,body.app-mode span{overflow-wrap:anywhere}
+body.app-mode .sidebar{overflow-y:auto}
+body.app-mode .sidebar nav{min-height:0}
+body.app-mode .hero{max-width:100%}
+body.app-mode .cards,.department-page-grid,.learning-resource-grid,.workspace-grid,.department-info-grid,.learning-stages,.admin-shortcuts,.admin-grid,.analytics-grid{min-width:0}
+body.app-mode .card,.department-page-card,.learning-resource-card,.learning-stage,.personal-guide,.workspace-side,.department-info-panel{min-width:0}
+body.app-mode .card h3,.department-page-card b,.learning-resource-card h3,.personal-guide h3{overflow-wrap:anywhere}
+body.app-mode .topbar{max-width:100%}
+body.app-mode .top-search{min-width:0}
+body.app-mode .top-actions{flex:none}
+body.app-mode .modal-back{overflow-y:auto}
+body.app-mode .modal{width:min(560px,calc(100vw - 30px));max-width:calc(100vw - 30px);max-height:calc(100vh - 30px);overflow-y:auto}
+body.app-mode .form,.body.app-mode .form-card{min-width:0}
+body.app-mode .view-backbar{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;margin:0 0 14px;padding:7px 0;border-bottom:1px solid var(--ens-border)}
+body.app-mode .view-back-button,body.app-mode .view-overview-button{display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:7px 10px;border:1px solid var(--ens-border);border-radius:8px;background:var(--ens-surface);color:var(--ens-ink);font-size:11px;font-weight:650}
+body.app-mode .view-back-button:hover,body.app-mode .view-overview-button:hover{border-color:#c8b96d;background:#fffdf4}
+body.app-mode .view-back-button span,body.app-mode .view-overview-button span{flex:none}
+body.app-mode .view-back-current{flex:1;min-width:0;color:var(--ens-muted);font-size:10px;text-align:center}
+body.app-mode .view-backbar+.page-title{padding-top:6px}
+@media(max-width:1100px){body.app-mode .main{width:calc(100% - 248px)}body.app-mode #app{max-width:100%}}
+@media(max-width:860px){body.app-mode .main{width:calc(100% - 220px)}body.app-mode .hero{grid-template-columns:1fr}body.app-mode .hero-aside{min-width:0}}
+@media(max-width:680px){
+  body.app-mode .main{width:100%;margin-left:0}
+  body.app-mode .sidebar{overflow-x:hidden}
+  body.app-mode .topbar{position:sticky;width:100%}
+  body.app-mode #app{width:100%;max-width:100%}
+  body.app-mode .cards,.department-page-grid,.department-page-grid.department-large,.learning-resource-grid,.workspace-grid,.department-info-grid,.learning-stages,.admin-shortcuts,.admin-grid,.analytics-grid{grid-template-columns:1fr}
+  body.app-mode .hero{grid-template-columns:minmax(0,1fr)}
+  body.app-mode .hero-copy,.hero-aside{min-width:0}
+  body.app-mode .hero-search{max-width:100%;width:100%}
+  body.app-mode .hero-search input{min-width:0}
+  body.app-mode .learning-summary{grid-template-columns:1fr}
+  body.app-mode .learning-resource-card{min-height:0}
+  body.app-mode .workspace-actions{width:100%}
+  body.app-mode .workspace-actions .btn{width:100%;justify-content:center}
+  body.app-mode .view-backbar{gap:6px}
+  body.app-mode .view-back-button,body.app-mode .view-overview-button{max-width:48%;min-width:0}
+  body.app-mode .view-back-current{display:none}
+  body.app-mode .view-overview-button{margin-left:auto;text-align:right}
+  body.app-mode .form .row,.request-video-fields .row,.editor-video-fields .row{grid-template-columns:1fr}
+  body.app-mode .request-row,.manage-row{max-width:100%}
+  body.app-mode .modal{width:calc(100vw - 24px);max-width:calc(100vw - 24px);max-height:calc(100vh - 24px)}
+}
 body.app-mode .nav-count{display:inline-flex;align-items:center;justify-content:center;gap:5px;flex:none;min-width:27px;height:20px;margin-left:auto;padding:0 7px;border-radius:20px;background:#b69d45;color:#1d1b14;font:700 10px/1 'DM Sans',sans-serif}
 body.app-mode .nav-count[hidden]{display:none}
 body.app-mode .nav-count-icon{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
