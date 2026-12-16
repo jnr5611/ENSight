@@ -19,10 +19,46 @@ const seeds=[
 const load=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))||fallback}catch{return fallback}};
 let categories=[...defaultCategories],articles=[...seeds],usage={},requests=[],feedback={},analyticsData=null,page='Home',filter='All',query='',current=null,stepsDone=new Set(),editing=null,role=null,username='',accountUsers=[],navigationHistory=[];
 const departments=[
-  {name:'Infrastructure',icon:'◈',focus:'Network infrastructure, servers, connectivity, system monitoring, troubleshooting and escalation procedures',pages:['Getting Started','Network Fundamentals','Server Management','Troubleshooting','Escalation Procedures'],progress:42},
-  {name:'Assets',icon:'▣',focus:'Equipment allocation, asset registration, device returns, inventory, procurement and asset lifecycle management',pages:['Getting Started','Asset Registration','Device Allocation','Asset Returns','Inventory & Procurement'],progress:58},
-  {name:'IT Service Delivery',icon:'✳',focus:'Ticket management, user support, troubleshooting, Jamf enrolment, Microsoft 365 and internal support procedures',pages:['Getting Started','Ticket Management','User Support','Jamf Enrolment','Microsoft 365','Escalation Paths'],progress:68},
-  {name:'Applications',icon:'⌘',focus:'Application architecture, development environments, coding standards, deployment workflows and application support',pages:['Getting Started','Development Environment','Coding Standards','Deployment Procedures','Application Support'],progress:35}
+  {
+    name:'Infrastructure',
+    icon:'◈',
+    focus:'Network infrastructure, servers, connectivity, system monitoring, troubleshooting and escalation procedures',
+    overview:'Build and maintain the reliable technical foundations that keep ENS systems, networks and services available.',
+    responsibilities:['Manage network access and connectivity','Monitor servers and core systems','Diagnose infrastructure incidents','Follow escalation and change procedures'],
+    environment:['ENS network and Wi-Fi','Server and virtualisation platforms','Monitoring and logging tools','Remote administration and service consoles'],
+    pages:['Getting Started','Network Fundamentals','Server Management','Troubleshooting','Escalation Procedures'],
+    progress:42
+  },
+  {
+    name:'Assets',
+    icon:'▣',
+    focus:'Equipment allocation, asset registration, device returns, inventory, procurement and asset lifecycle management',
+    overview:'Control the complete lifecycle of ENS devices, from procurement and allocation through inspection, recovery and disposal.',
+    responsibilities:['Register new and existing equipment','Allocate devices to employees','Inspect and process returns','Maintain inventory and procurement records'],
+    environment:['Asset inventory system','Device allocation records','Microsoft 365 and Jamf','Procurement and handover documentation'],
+    pages:['Getting Started','Asset Registration','Device Allocation','Asset Returns','Inventory & Procurement'],
+    progress:58
+  },
+  {
+    name:'IT Service Delivery',
+    icon:'✳',
+    focus:'Ticket management, user support, troubleshooting, Jamf enrolment, Microsoft 365 and internal support procedures',
+    overview:'Provide clear, consistent technology support and ensure employees reach the right specialist with accurate incident information.',
+    responsibilities:['Triage and manage support tickets','Diagnose common user issues','Use Microsoft 365 and Jamf procedures','Escalate incidents to the correct team'],
+    environment:['Service desk and ticketing tools','Microsoft 365 administration','Jamf device management','Remote support and approved knowledge guides'],
+    pages:['Getting Started','Ticket Management','User Support','Jamf Enrolment','Microsoft 365','Escalation Paths'],
+    progress:68
+  },
+  {
+    name:'Applications',
+    icon:'⌘',
+    focus:'Application architecture, development environments, coding standards, deployment workflows and application support',
+    overview:'Build, maintain and support the applications that employees and internal teams rely on across the ENS ecosystem.',
+    responsibilities:['Develop and maintain ENS applications','Follow shared coding standards','Use controlled deployment workflows','Diagnose application defects and support incidents'],
+    environment:['Development and test environments','Source control and code review','Deployment and release pipelines','Application monitoring and support tools'],
+    pages:['Getting Started','Development Environment','Coding Standards','Deployment Procedures','Application Support'],
+    progress:35
+  }
 ];
 const onboardingStages=[
   {name:'Welcome',detail:'Department overview and team structure',icon:'01'},
@@ -283,19 +319,57 @@ function refreshSearchSuggestions(){
   }
 }
 const pop=()=>[...active()].sort((a,b)=>actualUses(b)-actualUses(a)||(b.views||0)-(a.views||0)).slice(0,3);
-function card(a){return `<button class="card" data-open="${a.id}"><div class="card-top"><span class="symbol">${ico(a.category)}</span>${esc(a.category)} <span style="margin-left:auto">${actualUses(a).toLocaleString()} uses</span></div><h3>${esc(a.title)}</h3><p>${esc(a.summary)}</p><div class="card-foot"><span>${esc(a.time)} read</span><span>Open guide →</span></div></button>`}
+const departmentRecommendationConfig={
+  Infrastructure:{ids:[11,2,5,13,9,12],categories:['Connectivity','Hardware','Security'],stageWeights:{2:['Wi-Fi','VPN','network','connectivity'],3:['server','troubleshoot','audio','monitor'],4:['escalation','VPN','printer']}},
+  Assets:{ids:[5,6,13,7,3,12],categories:['Hardware','Printing','Software','Account access'],stageWeights:{2:['Wi-Fi','account','password'],3:['monitor','printer','device','hardware'],4:['asset','allocation','return','inventory','procurement']}},
+  'IT Service Delivery':{ids:[1,4,9,14,2,15],categories:['Microsoft 365','Connectivity','Account access','Hardware'],stageWeights:{2:['password','account','Wi-Fi'],3:['Outlook','Teams','VPN','Authenticator'],4:['troubleshoot','ticket','escalation','support']}},
+  Applications:{ids:[15,7,10,1,4,8],categories:['Software','Microsoft 365','Security'],stageWeights:{2:['account','password','sign-in'],3:['Company Portal','application','OneDrive','Teams'],4:['deployment','source','monitor','troubleshoot','support']}}
+};
+function journeyStageName(progress){return onboardingStages[Math.max(0,Math.min(onboardingStages.length-1,Math.floor(progress/100*(onboardingStages.length-1))))]?.name||'Getting Started'}
+function departmentRecommendations(limit=3){
+  const department=departmentData(),config=departmentRecommendationConfig[department.name]||departmentRecommendationConfig['IT Service Delivery'];
+  const priority=new Map(config.ids.map((id,index)=>[String(id),config.ids.length-index]));
+  const stageIndex=Math.floor(department.progress/100*(onboardingStages.length-1));
+  const stageTerms=[
+    ...(config.stageWeights[Math.max(1,stageIndex-1)]||[]),
+    ...(config.stageWeights[stageIndex]||[]),
+    ...(config.stageWeights[Math.min(onboardingStages.length-1,stageIndex+1)]||[])
+  ];
+  const ranked=active().map(article=>{
+    const idPriority=priority.get(String(article.id))||0;
+    const categoryAffinity=config.categories.includes(article.category)?12:0;
+    const text=searchableText(article).toLowerCase();
+    const stageAffinity=stageTerms.reduce((score,term)=>score+(text.includes(term.toLowerCase())?4:0),0);
+    const uses=actualUses(article);
+    const usageScore=uses>0?Math.log10(uses+1)*3:0;
+    const seedPopularity=(Number(article.views)||0)>0?Math.log10(Number(article.views)+1)*0.45:0;
+    const score=idPriority*5+categoryAffinity+stageAffinity+usageScore+seedPopularity;
+    let reason='Recommended for your department';
+    if(uses>0&&score===score)reason='Popular with your team';
+    if(stageAffinity>0)reason=`Matches ${journeyStageName(department.progress)}`;
+    if(idPriority>=config.ids.length-2)reason='Next step in your learning journey';
+    return {article,score,reason};
+  }).sort((a,b)=>b.score-a.score||actualUses(b.article)-actualUses(a.article)||String(a.article.title).localeCompare(String(b.article.title)));
+  return ranked.slice(0,limit);
+}
+function card(a,reason=''){
+  return `<button class="card" data-open="${a.id}"><div class="card-top"><span class="symbol">${ico(a.category)}</span>${esc(a.category)} <span style="margin-left:auto">${reason||`${actualUses(a).toLocaleString()} uses`}</span></div><h3>${esc(a.title)}</h3><p>${esc(a.summary)}</p><div class="card-foot"><span>${esc(a.time)} read</span><span>Open guide →</span></div></button>`;
+}
 function departmentData(){return departments.find(department=>department.name===activeDepartment)||departments[2]}
 function home(){
   const department=departmentData(),recent=[...active()].slice(-3).reverse();
-  return `<section class="dashboard-welcome"><div><div class="eyebrow">${esc(department.name.toUpperCase())} · PERSONAL WORKSPACE</div><h1>Good day, ${esc(username.split(' ')[0]||'Junior')}<span>.</span></h1><p>Continue your learning, find an approved guide, or build knowledge of your own.</p></div><button class="department-switch" data-action="department-switcher">${esc(department.name)} <span>⌄</span></button></section><section class="hero"><div class="hero-slides" aria-hidden="true"><div class="hero-slide"></div><div class="hero-slide"></div><div class="hero-slide"></div></div><div class="hero-copy"><div class="eyebrow">YOUR ${esc(department.name.toUpperCase())} SPACE</div><h2>Learn. Understand.<br><em>Grow.</em></h2><p>${esc(department.focus)}</p><div class="hero-search"><span>⌕</span><input id="hero-search" value="${esc(query)}" placeholder="Search department knowledge…"><button data-action="search">Search →</button></div><div class="try-links">CONTINUE <button data-page="LearningPath">Your onboarding</button><button data-page="Workspace">My workspace</button><button data-page="Articles">Knowledge hub</button></div></div><div class="hero-aside"><div class="hero-callout"><span class="callout-icon">${department.icon}</span><div class="eyebrow">LEARNING JOURNEY</div><h3>${department.progress}% complete</h3><div class="department-progress"><span style="width:${department.progress}%"></span></div><p>Continue from Core responsibilities and keep building practical confidence.</p><button class="text-action" data-page="LearningPath">Continue learning →</button></div></div></section><div class="section-head"><div><div class="eyebrow">MY DEPARTMENT</div><h2>Recommended for ${esc(department.name)}</h2></div><button class="text-action" data-page="Department">Open department →</button></div><div class="cards">${pop().map(card).join('')}</div><div class="content-columns"><section><div class="section-head"><div><div class="eyebrow">DEPARTMENT PAGES</div><h2>Knowledge structure</h2></div></div><div class="department-page-grid">${department.pages.slice(0,4).map((name,index)=>`<button class="department-page-card" data-page="Department"><span>0${index+1}</span><b>${esc(name)}</b><small>${index===0?'Overview & team context':'Approved procedures and reference'}</small></button>`).join('')}</div></section><aside class="side-stack"><section class="panel announcement"><div class="eyebrow">MY LEARNING WORKSPACE</div><h3>Build your own knowledge.</h3><p>Save approved guides, keep drafts private, and create tutorials as you learn.</p><button class="text-action" data-page="Workspace">Open workspace →</button></section><section class="panel quick-request"><div class="eyebrow">DAILY REFERENCE</div><h3>Need an approved answer?</h3><p>Search the Knowledge Hub and find the escalation path for this team.</p><button class="btn" data-page="Articles">Search guides →</button></section></aside></div>`;
+  const currentStage=onboardingStages[Math.floor(department.progress/100*(onboardingStages.length-1))]||onboardingStages[0];
+  const recommendations=departmentRecommendations();
+  return `<section class="dashboard-welcome"><div><div class="eyebrow">${esc(department.name.toUpperCase())} · PERSONAL WORKSPACE</div><h1>Good day, ${esc(username.split(' ')[0]||'Junior')}<span>.</span></h1><p>Continue your learning, find an approved guide, or build knowledge of your own.</p></div><button class="department-switch" data-action="department-switcher">${esc(department.name)} <span>⌄</span></button></section><section class="hero"><div class="hero-slides" aria-hidden="true"><div class="hero-slide"></div><div class="hero-slide"></div><div class="hero-slide"></div></div><div class="hero-copy"><div class="eyebrow">YOUR ${esc(department.name.toUpperCase())} SPACE</div><h2>Learn. Understand.<br><em>Grow.</em></h2><p>${esc(department.focus)}</p><div class="hero-search"><span>⌕</span><input id="hero-search" value="${esc(query)}" placeholder="Search department knowledge…"><button data-action="search">Search →</button></div><div class="try-links">CONTINUE <button data-page="LearningPath">Your onboarding</button><button data-page="Workspace">My workspace</button><button data-page="Articles">Knowledge hub</button></div></div><div class="hero-aside"><div class="hero-callout"><span class="callout-icon">${department.icon}</span><div class="eyebrow">LEARNING JOURNEY</div><h3>${department.progress}% complete</h3><div class="department-progress"><span style="width:${department.progress}%"></span></div><p>Continue with ${esc(currentStage.name)} and keep building practical confidence.</p><button class="text-action" data-page="LearningPath">Continue learning →</button></div></div></section><div class="section-head"><div><div class="eyebrow">MY DEPARTMENT</div><h2>Recommended for ${esc(department.name)}</h2></div><button class="text-action" data-page="Department">Open department →</button></div><div class="cards">${recommendations.map(item=>card(item.article,item.reason)).join('')}</div><div class="content-columns"><section><div class="section-head"><div><div class="eyebrow">DEPARTMENT PAGES</div><h2>Knowledge structure</h2></div></div><div class="department-page-grid">${department.pages.slice(0,4).map((name,index)=>`<button class="department-page-card" data-page="Department"><span>0${index+1}</span><b>${esc(name)}</b><small>${index===0?'Overview & team context':'Approved procedures and reference'}</small></button>`).join('')}</div></section><aside class="side-stack"><section class="panel announcement"><div class="eyebrow">MY LEARNING WORKSPACE</div><h3>Build your own knowledge.</h3><p>Save approved guides, keep drafts private, and create tutorials as you learn.</p><button class="text-action" data-page="Workspace">Open workspace →</button></section><section class="panel quick-request"><div class="eyebrow">DAILY REFERENCE</div><h3>Need an approved answer?</h3><p>Search the Knowledge Hub and find the escalation path for this team.</p><button class="btn" data-page="Articles">Search guides →</button></section></aside></div>`;
 }
 function departmentPage(){
   const department=departmentData();
-  return `<div class="page-title"><div class="eyebrow">DEPARTMENT SPACE</div><h1>${esc(department.name)}</h1><p>${esc(department.focus)}</p></div><section class="department-space"><div class="department-space-main"><div class="eyebrow">ONBOARDING FOUNDATION</div><h2>Getting Started</h2><p>This space brings responsibilities, processes, practical training and approved reference material into one structured department library.</p><button class="btn" data-page="LearningPath">Start the learning path →</button></div><div class="department-progress-card"><span>Department journey</span><b>${department.progress}%</b><div class="department-progress"><span style="width:${department.progress}%"></span></div><small>${onboardingStages[4].name} recommended next</small></div></section><div class="section-head"><div><div class="eyebrow">PROPOSED HIERARCHY</div><h2>Pages in this space</h2></div><button class="text-action" data-page="Articles">All knowledge →</button></div><div class="department-page-grid department-large">${department.pages.map((name,index)=>`<button class="department-page-card" data-page="${index===0?'LearningPath':'Articles'}"><span>0${index+1}</span><b>${esc(name)}</b><small>${index===0?'Welcome and department overview':'Guides, procedures and training resources'}</small></button>`).join('')}</div>`;
+  return `<div class="page-title"><div class="eyebrow">DEPARTMENT SPACE</div><h1>${esc(department.name)}</h1><p>${esc(department.focus)}</p></div><section class="department-space"><div class="department-space-main"><div class="eyebrow">ONBOARDING FOUNDATION</div><h2>Getting Started</h2><p>${esc(department.overview)}</p><button class="btn" data-page="LearningPath">Start the learning path →</button></div><div class="department-progress-card"><span>Department journey</span><b>${department.progress}%</b><div class="department-progress"><span style="width:${department.progress}%"></span></div><small>${onboardingStages[4].name} recommended next</small></div></section><div class="department-info-grid"><section class="department-info-panel"><div class="eyebrow">CORE RESPONSIBILITIES</div><h2>What this team handles</h2><ul>${department.responsibilities.map(item=>`<li>${esc(item)}</li>`).join('')}</ul></section><section class="department-info-panel"><div class="eyebrow">THE ENVIRONMENT</div><h2>Tools and systems</h2><ul>${department.environment.map(item=>`<li>${esc(item)}</li>`).join('')}</ul></section></div><div class="section-head"><div><div class="eyebrow">PROPOSED HIERARCHY</div><h2>Pages in this space</h2></div><button class="text-action" data-page="Articles">All knowledge →</button></div><div class="department-page-grid department-large">${department.pages.map((name,index)=>`<button class="department-page-card" data-page="${index===0?'LearningPath':'Articles'}"><span>0${index+1}</span><b>${esc(name)}</b><small>${index===0?'Welcome and department overview':'Approved guides, SOPs and training resources'}</small></button>`).join('')}</div>`;
 }
 function learningPathPage(){
   const department=departmentData();
-  return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PATH</div><h1>From beginner to <em>competent.</em></h1><p>Complete the same structured journey used across ENS departments.</p></div><section class="learning-summary"><div><span>PATH PROGRESS</span><b>${department.progress}%</b></div><div class="department-progress"><span style="width:${department.progress}%"></span></div><button class="btn" data-action="continue-learning">Continue learning →</button></section><div class="learning-stages">${onboardingStages.map((stage,index)=>`<article class="learning-stage ${index<4?'completed':''} ${index===4?'current':''}"><span class="stage-number">${stage.icon}</span><div><span class="stage-state">${index<4?'Complete':index===4?'In progress':'Not started'}</span><h3>${esc(stage.name)}</h3><p>${esc(stage.detail)}</p></div><button class="text-action" data-action="open-stage" data-stage="${index}">${index<4?'Review':index===4?'Continue':'View'} →</button></article>`).join('')}</div>`;
+  const currentStage=Math.floor(department.progress/100*(onboardingStages.length-1));
+  return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PATH</div><h1>From beginner to <em>competent.</em></h1><p>Complete the same structured journey used across ENS departments.</p></div><section class="learning-summary"><div><span>PATH PROGRESS</span><b>${department.progress}%</b></div><div class="department-progress"><span style="width:${department.progress}%"></span></div><button class="btn" data-action="continue-learning">Continue ${esc(onboardingStages[currentStage]?.name||'learning')} →</button></section><div class="learning-stages">${onboardingStages.map((stage,index)=>`<article class="learning-stage ${index<currentStage?'completed':''} ${index===currentStage?'current':''}"><span class="stage-number">${stage.icon}</span><div><span class="stage-state">${index<currentStage?'Complete':index===currentStage?'In progress':'Not started'}</span><h3>${esc(stage.name)}</h3><p>${esc(stage.detail)}</p></div><button class="text-action" data-action="open-stage" data-stage="${index}">${index<currentStage?'Review':index===currentStage?'Continue':'View'} →</button></article>`).join('')}</div>`;
 }
 function workspacePage(){
   const savedGuides=active().slice(0,3);
@@ -496,6 +570,7 @@ function render(){
   }
   document.body.classList.remove('login-mode');
   document.body.classList.add('app-mode');
+  document.body.dataset.department=activeDepartment.toLowerCase().replace(/[^a-z0-9]+/g,'-');
   applyCompactGuidesPreference();
   document.querySelector('.sidebar').style.display='';
   document.querySelector('.topbar').style.display='';
@@ -503,7 +578,7 @@ function render(){
   document.querySelectorAll('[data-page=Admin],[data-page=Queue],[data-page=Analytics]').forEach(n=>n.style.display=role==='admin'?'':'none');
   if(role!=='admin'&&['Admin','Queue','Analytics'].includes(page))page='Home';
   updateQueueUnreadCount();
-  const viewKey=`${role}:${current?`article:${current.id}`:page}`;
+  const viewKey=`${role}:${document.body.dataset.department}:${current?`article:${current.id}`:page}`;
   const showLoginArrival=!renderedViewKey||renderedViewKey==='login';
   const showViewTransition=Boolean(renderedViewKey)&&renderedViewKey!=='login'&&renderedViewKey!==viewKey;
   renderedViewKey=viewKey;

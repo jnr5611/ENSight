@@ -495,6 +495,40 @@ body.app-mode .weekly-digest-card{margin-top:9px}
 body.app-mode .digest-guide-list{display:grid;gap:6px;margin-top:3px}
 body.app-mode .digest-guide{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:10px;border:1px solid #e8e4d8;border-radius:8px;background:#fffefa;color:#29271f;text-align:left;cursor:pointer}
 body.app-mode .digest-guide:hover,body.app-mode .digest-guide:focus-visible{border-color:#b69d45;background:#fff9dc;outline:0}
+body.app-mode .department-info-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 28px}
+body.app-mode .department-info-panel{padding:18px;border:1px solid var(--ens-border);border-radius:13px;background:var(--ens-surface)}
+body.app-mode .department-info-panel h2{margin:7px 0 12px;font:650 18px/1.3 Manrope,Inter,sans-serif}
+body.app-mode .department-info-panel ul{display:grid;gap:9px;margin:0;padding:0;list-style:none}
+body.app-mode .department-info-panel li{position:relative;padding-left:18px;color:#68665d;font-size:12px;line-height:1.55}
+body.app-mode .department-info-panel li::before{position:absolute;left:0;top:.65em;width:6px;height:6px;border-radius:50%;background:#c9b553;content:""}
+
+body.app-mode[data-department="infrastructure"] .hero,
+body.app-mode[data-department="infrastructure"] .hero-slides{background-color:#171e1b}
+body.app-mode[data-department="infrastructure"] .hero-slide:nth-child(1){background-image:url('https://images.pexels.com/photos/325229/pexels-photo-325229.jpeg?auto=compress&cs=tinysrgb&w=1800')}
+body.app-mode[data-department="infrastructure"] .hero-slide:nth-child(2){background-image:url('https://images.pexels.com/photos/2881232/pexels-photo-2881232.jpeg?auto=compress&cs=tinysrgb&w=1800')}
+body.app-mode[data-department="infrastructure"] .hero-slide:nth-child(3){background-image:url('https://images.pexels.com/photos/159220/pexels-photo-159220.jpeg?auto=compress&cs=tinysrgb&w=1800')}
+
+body.app-mode[data-department="assets"] .hero,
+body.app-mode[data-department="assets"] .hero-slides{background-color:#242216}
+body.app-mode[data-department="assets"] .hero-slide:nth-child(1){background-image:url('https://images.pexels.com/photos/4489749/pexels-photo-4489749.jpeg?auto=compress&cs=tinysrgb&w=1800')}
+body.app-mode[data-department="assets"] .hero-slide:nth-child(2){background-image:url('https://images.pexels.com/photos/4483610/pexels-photo-4483610.jpeg?auto=compress&cs=tinysrgb&w=1800')}
+body.app-mode[data-department="assets"] .hero-slide:nth-child(3){background-image:url('https://images.pexels.com/photos/6169056/pexels-photo-6169056.jpeg?auto=compress&cs=tinysrgb&w=1800')}
+
+body.app-mode[data-department="it-service-delivery"] .hero,
+body.app-mode[data-department="it-service-delivery"] .hero-slides{background-color:#1e201d}
+body.app-mode[data-department="it-service-delivery"] .hero-slide:nth-child(1){background-image:url('https://images.pexels.com/photos/8867266/pexels-photo-8867266.jpeg?auto=compress&cs=tinysrgb&w=1800')}
+body.app-mode[data-department="it-service-delivery"] .hero-slide:nth-child(2){background-image:url('https://images.pexels.com/photos/3184465/pexels-photo-3184465.jpeg?auto=compress&cs=tinysrgb&w=1800')}
+body.app-mode[data-department="it-service-delivery"] .hero-slide:nth-child(3){background-image:url('https://images.pexels.com/photos/3747070/pexels-photo-3747070.jpeg?auto=compress&cs=tinysrgb&w=1800')}
+
+body.app-mode[data-department="applications"] .hero,
+body.app-mode[data-department="applications"] .hero-slides{background-color:#171917}
+body.app-mode[data-department="applications"] .hero-slide:nth-child(1){background-image:url('https://images.pexels.com/photos/546819/pexels-photo-546819.jpeg?auto=compress&cs=tinysrgb&w=1800')}
+body.app-mode[data-department="applications"] .hero-slide:nth-child(2){background-image:url('https://images.pexels.com/photos/577585/pexels-photo-577585.jpeg?auto=compress&cs=tinysrgb&w=1800')}
+body.app-mode[data-department="applications"] .hero-slide:nth-child(3){background-image:url('https://images.pexels.com/photos/3861969/pexels-photo-3861969.jpeg?auto=compress&cs=tinysrgb&w=1800')}
+
+@media(max-width:680px){
+  body.app-mode .department-info-grid{grid-template-columns:1fr}
+}
 body.app-mode .digest-guide>span:first-child{display:grid;min-width:0;gap:3px}
 body.app-mode .digest-guide b{overflow:hidden;font-size:12px;font-weight:650;text-overflow:ellipsis}
 body.app-mode .digest-guide small,body.app-mode .digest-guide>span:last-child,body.app-mode .digest-note{color:#77746b;font-size:10px}
