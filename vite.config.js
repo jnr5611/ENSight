@@ -19,10 +19,23 @@ async function attachPostgresApi(server){
   }
 }
 
-function postgresApiPlugin(){
+function postgresApiPlugin(localDemoMode){
   return {
     name:'ensight-postgres-api',
-    configureServer:attachPostgresApi,
+    configureServer(server){
+      if(localDemoMode){
+        server.config.logger.info('ENSight local demo mode enabled; PostgreSQL API disabled');
+        server.middlewares.use((request,response,next)=>{
+          if(!new URL(request.url||'/', 'http://localhost').pathname.startsWith('/api/')){next();return}
+          response.statusCode=404;
+          response.setHeader('Content-Type','application/json; charset=utf-8');
+          response.setHeader('Cache-Control','no-store');
+          response.end(JSON.stringify({error:'The ENSight API is disabled in local demo mode.'}));
+        });
+        return
+      }
+      return attachPostgresApi(server)
+    },
     configurePreviewServer:attachPostgresApi
   };
 }
@@ -31,5 +44,6 @@ export default defineConfig(({mode})=>{
   for(const [key,value] of Object.entries(loadEnv(mode,process.cwd(),''))){
     if(process.env[key]===undefined)process.env[key]=value;
   }
-  return {plugins:[postgresApiPlugin()]};
+  const localDemoMode=process.env.VITE_ENSIGHT_LOCAL_DEMO!=='false';
+  return {plugins:[postgresApiPlugin(localDemoMode)]};
 });

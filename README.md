@@ -2,12 +2,20 @@
 
 ## Local development
 
-Use Node.js 22.12 or later and a PostgreSQL database. Copy `.env.example` to `.env`, then set the connection URL and a unique bootstrap admin username/password (at least 12 characters). The Vite server also runs the API:
+Use Node.js 22.12 or later. By default, `npm run dev` starts ENSight in local demo mode and does not require PostgreSQL:
 
 ```sh
 npm install
+npm run dev
+```
+
+The local demo sign-in accepts `admin` for administration, `user1` for Infrastructure, `user2` for Assets, `user3` for IT Service Delivery, and `user4` for Applications. There is no `user5` account. Passwords are not checked. Each department user is kept in their assigned department; only `admin` can switch departments. Changes are saved in that browser's local storage and do not reach the ENS database. The mode is enabled only by Vite's development server and is clearly labelled in the interface.
+
+To develop against PostgreSQL instead, set `VITE_ENSIGHT_LOCAL_DEMO=false` in `.env`, configure a database connection URL and bootstrap admin credentials, then restart Vite:
+
+```sh
 cp .env.example .env
-# edit .env with your PostgreSQL URL and bootstrap admin credentials
+# set VITE_ENSIGHT_LOCAL_DEMO=false and configure the database credentials
 npm run dev
 ```
 
@@ -15,7 +23,7 @@ npm run dev
 
 ### Account provisioning
 
-There are no built-in or shared demo credentials. Set a unique administrator username and password in your ignored local `.env` file using `ENSIGHT_ADMIN_USERNAME` and `ENSIGHT_ADMIN_PASSWORD`. After signing in, administrators can create employee accounts in **Settings → Account management**. Never put passwords in documentation, source control, or shared chat.
+For PostgreSQL-backed deployments there are no built-in or shared credentials. Set a unique administrator username and password in your ignored local `.env` file using `ENSIGHT_ADMIN_USERNAME` and `ENSIGHT_ADMIN_PASSWORD`. After signing in, administrators can create employee accounts in **Settings → Account management**. Never put passwords in documentation, source control, or shared chat.
 
 This version uses app-managed username/password accounts. Microsoft Entra single sign-on is not configured in this branding-focused update.
 
@@ -27,4 +35,4 @@ npm run db:import-sqlite
 
 By default this reads `data/ensight.sqlite`; set `ENSIGHT_SQLITE_IMPORT_PATH` or pass a file path to import another backup. The import is read-only on the SQLite file and refuses to overwrite PostgreSQL app data.
 
-`npm run build` creates the frontend bundle. Run it with `npm run preview` to use the PostgreSQL API; serving the `dist` folder as static files alone does not provide database access.
+`npm run build` creates the frontend bundle. Run it with `npm run preview` and a configured PostgreSQL database to use the database-backed app; serving the `dist` folder as static files alone does not provide database access.
