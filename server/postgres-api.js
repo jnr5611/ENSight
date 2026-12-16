@@ -148,6 +148,7 @@ async function createSchema(pool) {
       archived BOOLEAN NOT NULL DEFAULT FALSE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE guides ADD COLUMN IF NOT EXISTS department TEXT NOT NULL DEFAULT 'IT Service Delivery';
     CREATE TABLE IF NOT EXISTS guide_usage(
       guide_id TEXT PRIMARY KEY REFERENCES guides(id) ON DELETE CASCADE,
       opens INTEGER NOT NULL DEFAULT 0 CHECK(opens >= 0),
@@ -237,12 +238,12 @@ async function upsertGuide(client, value) {
     : text(value.keywords || '', 'Guide keywords', { max: 4000 }).split(',').map(item => item.trim()).filter(Boolean);
   const views = Math.max(0, Math.floor(Number(value.views) || 0));
   await client.query(
-    `INSERT INTO guides(id,title,category,topic,summary,steps_json,keywords_json,video_id,video_title,video_source,video_duration,time,views,updated,archived)
-     VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$12,$13,$14,$15)
+    `INSERT INTO guides(id,title,category,topic,summary,steps_json,keywords_json,video_id,video_title,video_source,video_duration,time,views,updated,archived,department)
+     VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$12,$13,$14,$15,$16)
      ON CONFLICT(id) DO UPDATE SET title=EXCLUDED.title,category=EXCLUDED.category,topic=EXCLUDED.topic,summary=EXCLUDED.summary,
        steps_json=EXCLUDED.steps_json,keywords_json=EXCLUDED.keywords_json,video_id=EXCLUDED.video_id,video_title=EXCLUDED.video_title,
        video_source=EXCLUDED.video_source,video_duration=EXCLUDED.video_duration,time=EXCLUDED.time,views=EXCLUDED.views,
-       updated=EXCLUDED.updated,archived=EXCLUDED.archived`,
+       updated=EXCLUDED.updated,archived=EXCLUDED.archived,department=EXCLUDED.department`,
     [
       id, title, category, text(value.topic, 'Guide topic', { max: 200 }),
       text(value.summary, 'Guide summary', { max: 2000 }), JSON.stringify(steps), JSON.stringify(keywords),
@@ -250,6 +251,7 @@ async function upsertGuide(client, value) {
       text(value.videoSource, 'Video source', { max: 160 }), text(value.videoDuration, 'Video duration', { max: 40 }),
       text(value.time || '3 min', 'Read time', { max: 40 }), views,
       text(value.updated, 'Updated label', { max: 80 }), Boolean(value.archived),
+      text(value.department || 'IT Service Delivery', 'Department', { max: 80 }),
     ],
   );
 }
@@ -357,9 +359,9 @@ async function analytics(client) {
 }
 
 async function readState(client) {
-  const [categoryRows, guideRows, usageRows, feedbackRows, requestRows, initialized, migration] = await Promise.all([
+  const [categoryRows, guideRows, usageRows, feedbackRows, requestRows, initialized, migration, departmentConfigValue] = await Promise.all([
     client.query('SELECT name FROM categories ORDER BY created_at,name'),
-    client.query(`SELECT id,title,category,topic,summary,steps_json,keywords_json,video_id,video_title,video_source,video_duration,time,views,updated,archived
+    client.query(`SELECT id,title,category,topic,summary,steps_json,keywords_json,video_id,video_title,video_source,video_duration,time,views,updated,archived,department
       FROM guides ORDER BY created_at,id`),
     client.query('SELECT guide_id,opens FROM guide_usage'),
     client.query('SELECT guide_id,rating,reason,comment,submitted_at FROM guide_feedback'),
@@ -367,12 +369,13 @@ async function readState(client) {
       FROM requests ORDER BY created_at DESC,id DESC`),
     client.query('SELECT EXISTS(SELECT 1 FROM guides) AS initialized'),
     metadata(client, 'browser_storage_migrated'),
+    metadata(client, 'department_config'),
   ]);
   const articles = guideRows.rows.map(row => ({
     id: row.id, title: row.title, category: row.category, topic: row.topic, summary: row.summary,
     steps: row.steps_json, keywords: row.keywords_json, videoId: row.video_id, videoTitle: row.video_title,
     videoSource: row.video_source, videoDuration: row.video_duration, time: row.time, views: row.views,
-    updated: row.updated, archived: row.archived,
+    updated: row.updated, archived: row.archived, department: row.department || 'IT Service Delivery',
   }));
   const usage = Object.fromEntries(usageRows.rows.map(row => [row.guide_id, row.opens]));
   const feedback = Object.fromEntries(feedbackRows.rows.map(row => [row.guide_id, {
@@ -385,8 +388,11 @@ async function readState(client) {
     priority: row.priority, status: row.status, assignee: row.assignee, updated: row.updated,
     unread: row.unread, publishedGuideId: row.published_guide_id, archived: row.archived,
   }));
+  let departmentConfig = null;
+  try { departmentConfig = departmentConfigValue ? JSON.parse(departmentConfigValue) : null; } catch { departmentConfig = null; }
   return {
     categories: categoryRows.rows.map(row => row.name), articles, usage, feedback, requests,
+    departmentConfig,
     analytics: await analytics(client), initialized: initialized.rows[0].initialized,
     migrationComplete: migration === '1',
   };
@@ -463,6 +469,13 @@ async function updateDatabase(pool, value, { migration = false, role = 'admin' }
           throw httpError(400, 'Feedback must be a record');
         }
         for (const [id, entry] of Object.entries(value.feedback)) await upsertFeedback(client, id, entry);
+      }
+      if (value.departmentConfig !== undefined) {
+        await client.query(
+          `INSERT INTO app_metadata(key,value) VALUES('department_config',$1)
+           ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`,
+          [JSON.stringify(value.departmentConfig)],
+        );
       }
       return;
     }

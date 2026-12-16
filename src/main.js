@@ -14,11 +14,23 @@ const seeds=[
 {id:12,title:'Clear a stuck printer queue',category:'Printing',topic:'Print queue',time:'3 min',views:251,summary:'Remove a print job that is holding up the rest of the queue.',videoId:'_H68zP_KAq0',videoTitle:'Clear Printer Queue in Windows 11 / 10 / 8 / 7',videoSource:'High Techy',videoDuration:'0:52',steps:['Open Settings → Bluetooth & devices → Printers & scanners, then choose your printer.','Open the print queue and cancel the job that is stuck.','Check that the printer is powered on, connected, and not showing an error.','If the queue will not clear, restart your computer and printer. Contact IT before changing managed print services.']},
 {id:13,title:'Restore sound when your computer is silent',category:'Hardware',topic:'Audio',time:'3 min',views:219,summary:'Check the selected output device, volume, and common connection issues.',videoId:'IJ4Z8m2L05U',videoTitle:'How To Fix No Sound In Windows 11 - Full Guide',videoSource:'GuideRealm',videoDuration:'2:19',steps:['Check the volume level and confirm that mute is off on both the computer and the headset.','Open Sound settings and choose the speakers or headset you intend to use.','Unplug and reconnect the audio device, or reconnect Bluetooth headphones.','Try a test sound in Settings. If only one app is affected, check that app’s audio settings.']},
 {id:14,title:'Fix Microsoft Authenticator prompts that do not arrive',category:'Account access',topic:'MFA',time:'3 min',views:198,summary:'Check notification settings and safely regain access when an MFA prompt is missing.',videoId:'rpXc3rqBxig',videoTitle:'Microsoft Authenticator Push Notification Fix',videoSource:'4kEasyGuide',videoDuration:'0:47',steps:['Check your phone has internet access and that Do Not Disturb is not blocking notifications.','Open Microsoft Authenticator and confirm your work account is still listed.','Allow notifications for Authenticator in your phone settings, then retry the sign-in once.','If you did not initiate the sign-in, deny it and report it. Contact IT if you remain locked out; never share a verification code.']},
-{id:15,title:'Troubleshoot an app that will not install from Company Portal',category:'Software',topic:'Company Portal',time:'4 min',views:176,summary:'Check account, network, and device status before retrying an approved app installation.',videoId:'nwMIxRBOADE',videoTitle:'Download Microsoft Intune Company Portal on Windows PC',videoSource:'Tips Howto',videoDuration:'2:03',steps:['Open Company Portal and confirm that you are signed in with your ENS work account.','Check that the device is online and has enough free storage.','Open the app details and review any requirement or error shown there.','Retry the install once. If it still fails, capture the app name and error message for IT.']}
+{id:15,title:'Troubleshoot an app that will not install from Company Portal',category:'Software',topic:'Company Portal',time:'4 min',views:176,summary:'Check account, network, and device status before retrying an approved app installation.',department:'Applications',videoId:'nwMIxRBOADE',videoTitle:'Download Microsoft Intune Company Portal on Windows PC',videoSource:'Tips Howto',videoDuration:'2:03',steps:['Open Company Portal and confirm that you are signed in with your ENS work account.','Check that the device is online and has enough free storage.','Open the app details and review any requirement or error shown there.','Retry the install once. If it still fails, capture the app name and error message for IT.']},
+{id:101,title:'Understand the ENS network foundation',category:'Connectivity',topic:'Network fundamentals',time:'8 min',views:82,summary:'Learn how ENS sites, switches, firewalls and network services connect.',department:'Infrastructure',steps:['Identify the users, endpoints and services served by the network.', 'Review the network diagram and locate the relevant segment.', 'Check switch, wireless, firewall and link status using approved tools.', 'Record findings and escalate to the infrastructure owner when a change is needed.']},
+{id:102,title:'Perform a server health check',category:'Hardware',topic:'Server management',time:'10 min',views:76,summary:'Inspect server availability, resource use, services and recent alerts.',department:'Infrastructure',steps:['Confirm the server is within the approved maintenance window.', 'Check CPU, memory, disk and network resource trends.', 'Verify critical services and recent event logs.', 'Record the result and create an escalation if thresholds are exceeded.']},
+{id:103,title:'Follow the infrastructure incident escalation path',category:'Security',topic:'Escalation',time:'6 min',views:68,summary:'Determine who owns an infrastructure issue and provide a complete escalation record.',department:'Infrastructure',steps:['Capture impact, affected users, start time and evidence.', 'Check whether the issue matches a known runbook or recent incident.', 'Identify the primary owner and secondary escalation team.', 'Send a concise handover with actions already attempted.']},
+{id:201,title:'Register an incoming ENS asset',category:'Hardware',topic:'Asset registration',time:'7 min',views:95,summary:'Record a new device accurately before it enters the asset pool.',department:'Assets',steps:['Match the serial number on the device with the delivery record.', 'Record model, serial number, purchase data and device category.', 'Apply the approved asset identifier and inventory record.', 'Move the asset to the correct allocation or quarantine state.']},
+{id:202,title:'Allocate a laptop to an employee',category:'Hardware',topic:'Device allocation',time:'8 min',views:88,summary:'Prepare and assign a managed laptop using an approved handover checklist.',department:'Assets',steps:['Confirm the employee, manager and approved allocation record.', 'Verify the laptop, charger, accessories and device state.', 'Complete onboarding checks and record the allocation date.', 'Send the handover confirmation and keep the signed record.']},
+{id:203,title:'Process a returned company device',category:'Hardware',topic:'Asset returns',time:'7 min',views:73,summary:'Inspect, secure and return a device to inventory or quarantine.',department:'Assets',steps:['Match the device to the employee return record.', 'Remove personal items and document visible damage.', 'Remove or preserve data according to the approved process.', 'Update ownership, location and lifecycle status.']},
+{id:301,title:'Create a complete Service Desk ticket',category:'Microsoft 365',topic:'Ticket management',time:'6 min',views:132,summary:'Capture enough detail to route and resolve an employee support request.',department:'IT Service Delivery',steps:['Record the affected user, device, service and impact.', 'Document the exact error, time and steps already attempted.', 'Apply the correct category and affected team.', 'Set a clear next action and communicate the ticket update.']},
+{id:302,title:'Support an employee on their first workday',category:'Account access',topic:'User support',time:'7 min',views:116,summary:'Use the approved first-day checklist for accounts, devices and essential access.',department:'IT Service Delivery',steps:['Verify the starter, role, manager and approved access.', 'Check account readiness and MFA registration.', 'Confirm device enrolment, core applications and printer access.', 'Escalate missing or incorrect access rather than bypassing approval.']},
+{id:303,title:'Enrol a Mac in Jamf',category:'Software',topic:'Jamf',time:'9 min',views:104,summary:'Complete an approved Jamf enrolment and verify the assigned device profile.',department:'IT Service Delivery',steps:['Confirm the device is assigned to the correct employee.', 'Start enrolment from the approved setup flow.', 'Complete management prompts and security checks.', 'Verify applications and configuration profiles are installing.']},
+{id:401,title:'Set up a local application development environment',category:'Software',topic:'Development environment',time:'12 min',views:64,summary:'Prepare an approved workspace with source control and required runtimes.',department:'Applications',steps:['Confirm access to the approved repository and environment.', 'Install only approved runtimes and package managers.', 'Clone the repository and follow the setup guide.', 'Run baseline checks and confirm local configuration before coding.']},
+{id:402,title:'Apply ENS coding standards',category:'Software',topic:'Coding standards',time:'8 min',views:59,summary:'Follow shared conventions for readable, maintainable application changes.',department:'Applications',steps:['Use the department naming and formatting conventions.', 'Keep changes focused and include appropriate tests.', 'Document security, configuration and migration concerns.', 'Submit the change for peer review before deployment.']},
+{id:403,title:'Deploy an application through the approved workflow',category:'Software',topic:'Deployment',time:'10 min',views:55,summary:'Move an approved application change through testing and release safely.',department:'Applications',steps:['Verify the change is linked to an approved release record.', 'Run the required test and quality checks.', 'Deploy to the designated environment using the pipeline.', 'Monitor the release and follow the rollback procedure if needed.']}
 ];
 const load=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))||fallback}catch{return fallback}};
 let categories=[...defaultCategories],articles=[...seeds],usage={},requests=[],feedback={},analyticsData=null,page='Home',filter='All',query='',current=null,stepsDone=new Set(),editing=null,role=null,username='',accountUsers=[],navigationHistory=[];
-const departments=[
+let departments=[
   {
     name:'Infrastructure',
     icon:'◈',
@@ -27,7 +39,13 @@ const departments=[
     responsibilities:['Manage network access and connectivity','Monitor servers and core systems','Diagnose infrastructure incidents','Follow escalation and change procedures'],
     environment:['ENS network and Wi-Fi','Server and virtualisation platforms','Monitoring and logging tools','Remote administration and service consoles'],
     pages:['Getting Started','Network Fundamentals','Server Management','Troubleshooting','Escalation Procedures'],
-    progress:42
+    progress:42,
+    resources:[
+      {id:'infra-101',title:'Network topology orientation',type:'Guide',duration:'15 min',stage:'The environment'},
+      {id:'infra-102',title:'Read infrastructure monitoring alerts',type:'Tutorial',duration:'20 min',stage:'Practical training'},
+      {id:'infra-103',title:'Escalation communication exercise',type:'Scenario',duration:'10 min',stage:'Knowledge check'},
+      {id:'infra-104',title:'Server health-check walkthrough',type:'Video',duration:'12 min',stage:'Core responsibilities'}
+    ]
   },
   {
     name:'Assets',
@@ -37,7 +55,13 @@ const departments=[
     responsibilities:['Register new and existing equipment','Allocate devices to employees','Inspect and process returns','Maintain inventory and procurement records'],
     environment:['Asset inventory system','Device allocation records','Microsoft 365 and Jamf','Procurement and handover documentation'],
     pages:['Getting Started','Asset Registration','Device Allocation','Asset Returns','Inventory & Procurement'],
-    progress:58
+    progress:58,
+    resources:[
+      {id:'assets-101',title:'The asset lifecycle',type:'Guide',duration:'18 min',stage:'Welcome'},
+      {id:'assets-102',title:'Asset allocation simulation',type:'Scenario',duration:'25 min',stage:'Practical training'},
+      {id:'assets-103',title:'Laptop return inspection checklist',type:'Template',duration:'8 min',stage:'Standard operating procedures'},
+      {id:'assets-104',title:'Inventory and procurement walkthrough',type:'Tutorial',duration:'15 min',stage:'Core responsibilities'}
+    ]
   },
   {
     name:'IT Service Delivery',
@@ -47,7 +71,13 @@ const departments=[
     responsibilities:['Triage and manage support tickets','Diagnose common user issues','Use Microsoft 365 and Jamf procedures','Escalate incidents to the correct team'],
     environment:['Service desk and ticketing tools','Microsoft 365 administration','Jamf device management','Remote support and approved knowledge guides'],
     pages:['Getting Started','Ticket Management','User Support','Jamf Enrolment','Microsoft 365','Escalation Paths'],
-    progress:68
+    progress:68,
+    resources:[
+      {id:'it-101',title:'Ticket ownership and prioritisation',type:'Guide',duration:'12 min',stage:'Core responsibilities'},
+      {id:'it-102',title:'First-day employee support checklist',type:'Template',duration:'10 min',stage:'Standard operating procedures'},
+      {id:'it-103',title:'Troubleshoot a Microsoft 365 incident',type:'Tutorial',duration:'20 min',stage:'Practical training'},
+      {id:'it-104',title:'Customer-safe escalation scenario',type:'Quiz',duration:'8 min',stage:'Knowledge check'}
+    ]
   },
   {
     name:'Applications',
@@ -57,9 +87,17 @@ const departments=[
     responsibilities:['Develop and maintain ENS applications','Follow shared coding standards','Use controlled deployment workflows','Diagnose application defects and support incidents'],
     environment:['Development and test environments','Source control and code review','Deployment and release pipelines','Application monitoring and support tools'],
     pages:['Getting Started','Development Environment','Coding Standards','Deployment Procedures','Application Support'],
-    progress:35
+    progress:35,
+    resources:[
+      {id:'apps-101',title:'ENS application architecture overview',type:'Guide',duration:'20 min',stage:'The environment'},
+      {id:'apps-102',title:'Set up a development workspace',type:'Tutorial',duration:'30 min',stage:'Practical training'},
+      {id:'apps-103',title:'Coding standards and pull requests',type:'Guide',duration:'15 min',stage:'Core responsibilities'},
+      {id:'apps-104',title:'Safe deployment and rollback exercise',type:'Scenario',duration:'25 min',stage:'Knowledge check'}
+    ]
   }
 ];
+const savedDepartmentConfig=load('ens_department_config',null);
+if(Array.isArray(savedDepartmentConfig)&&savedDepartmentConfig.length===4)departments=savedDepartmentConfig;
 const onboardingStages=[
   {name:'Welcome',detail:'Department overview and team structure',icon:'01'},
   {name:'The environment',detail:'Systems, tools and technologies',icon:'02'},
@@ -112,10 +150,12 @@ function setAuthenticatedUser(user){
 }
 function applyDatabaseState(state){
   if(!Array.isArray(state.categories)||!Array.isArray(state.articles)||!Array.isArray(state.requests)||!state.usage||!state.feedback||!state.analytics)throw new Error('The PostgreSQL service returned incomplete app data');
-  categories=state.categories;articles=normalizeArticles(state.articles);usage=state.usage;requests=state.requests;feedback=state.feedback;analyticsData=state.analytics;syncWeeklyDigestGuides()
+  categories=state.categories;articles=normalizeArticles(state.articles);usage=state.usage;requests=state.requests;feedback=state.feedback;analyticsData=state.analytics;
+  if(state.departmentConfig&&Array.isArray(state.departmentConfig)){departments=state.departmentConfig}
+  syncWeeklyDigestGuides()
 }
 async function saveDatabaseState(){
-  const body=role==='admin'?{categories,articles,requests,feedback}:{requests,feedback};
+  const body=role==='admin'?{categories,articles,requests,feedback,departmentConfig:departments}:{requests,feedback};
   const state=await databaseRequest('/api/state',{method:'PUT',body});
   applyDatabaseState(state)
 }
@@ -364,12 +404,12 @@ function home(){
 }
 function departmentPage(){
   const department=departmentData();
-  return `<div class="page-title"><div class="eyebrow">DEPARTMENT SPACE</div><h1>${esc(department.name)}</h1><p>${esc(department.focus)}</p></div><section class="department-space"><div class="department-space-main"><div class="eyebrow">ONBOARDING FOUNDATION</div><h2>Getting Started</h2><p>${esc(department.overview)}</p><button class="btn" data-page="LearningPath">Start the learning path →</button></div><div class="department-progress-card"><span>Department journey</span><b>${department.progress}%</b><div class="department-progress"><span style="width:${department.progress}%"></span></div><small>${onboardingStages[4].name} recommended next</small></div></section><div class="department-info-grid"><section class="department-info-panel"><div class="eyebrow">CORE RESPONSIBILITIES</div><h2>What this team handles</h2><ul>${department.responsibilities.map(item=>`<li>${esc(item)}</li>`).join('')}</ul></section><section class="department-info-panel"><div class="eyebrow">THE ENVIRONMENT</div><h2>Tools and systems</h2><ul>${department.environment.map(item=>`<li>${esc(item)}</li>`).join('')}</ul></section></div><div class="section-head"><div><div class="eyebrow">PROPOSED HIERARCHY</div><h2>Pages in this space</h2></div><button class="text-action" data-page="Articles">All knowledge →</button></div><div class="department-page-grid department-large">${department.pages.map((name,index)=>`<button class="department-page-card" data-page="${index===0?'LearningPath':'Articles'}"><span>0${index+1}</span><b>${esc(name)}</b><small>${index===0?'Welcome and department overview':'Approved guides, SOPs and training resources'}</small></button>`).join('')}</div>`;
+  return `<div class="page-title"><div class="eyebrow">DEPARTMENT SPACE</div><h1>${esc(department.name)}</h1><p>${esc(department.focus)}</p></div><section class="department-space"><div class="department-space-main"><div class="eyebrow">ONBOARDING FOUNDATION</div><h2>Getting Started</h2><p>${esc(department.overview)}</p><button class="btn" data-page="LearningPath">Start the learning path →</button></div><div class="department-progress-card"><span>Department journey</span><b>${department.progress}%</b><div class="department-progress"><span style="width:${department.progress}%"></span></div><small>${onboardingStages[4].name} recommended next</small></div></section><div class="department-info-grid"><section class="department-info-panel"><div class="eyebrow">CORE RESPONSIBILITIES</div><h2>What this team handles</h2><ul>${department.responsibilities.map(item=>`<li>${esc(item)}</li>`).join('')}</ul></section><section class="department-info-panel"><div class="eyebrow">THE ENVIRONMENT</div><h2>Tools and systems</h2><ul>${department.environment.map(item=>`<li>${esc(item)}</li>`).join('')}</ul></section></div><div class="section-head"><div><div class="eyebrow">LEARNING RESOURCES</div><h2>Department academy</h2></div><button class="text-action" data-page="LearningPath">Open learning path →</button></div><div class="learning-resource-grid">${(department.resources||[]).map(resource=>`<article class="learning-resource-card"><div class="resource-type">${esc(resource.type)}</div><h3>${esc(resource.title)}</h3><p>${esc(resource.stage)} · ${esc(resource.duration)}</p><button class="text-action" data-action="open-resource" data-resource-id="${esc(resource.id)}">Open resource →</button></article>`).join('')}</div><div class="section-head"><div><div class="eyebrow">PROPOSED HIERARCHY</div><h2>Pages in this space</h2></div><button class="text-action" data-page="Articles">All knowledge →</button></div><div class="department-page-grid department-large">${department.pages.map((name,index)=>`<button class="department-page-card" data-page="${index===0?'LearningPath':'Articles'}"><span>0${index+1}</span><b>${esc(name)}</b><small>${index===0?'Welcome and department overview':'Approved guides, SOPs and training resources'}</small></button>`).join('')}</div>`;
 }
 function learningPathPage(){
   const department=departmentData();
   const currentStage=Math.floor(department.progress/100*(onboardingStages.length-1));
-  return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PATH</div><h1>From beginner to <em>competent.</em></h1><p>Complete the same structured journey used across ENS departments.</p></div><section class="learning-summary"><div><span>PATH PROGRESS</span><b>${department.progress}%</b></div><div class="department-progress"><span style="width:${department.progress}%"></span></div><button class="btn" data-action="continue-learning">Continue ${esc(onboardingStages[currentStage]?.name||'learning')} →</button></section><div class="learning-stages">${onboardingStages.map((stage,index)=>`<article class="learning-stage ${index<currentStage?'completed':''} ${index===currentStage?'current':''}"><span class="stage-number">${stage.icon}</span><div><span class="stage-state">${index<currentStage?'Complete':index===currentStage?'In progress':'Not started'}</span><h3>${esc(stage.name)}</h3><p>${esc(stage.detail)}</p></div><button class="text-action" data-action="open-stage" data-stage="${index}">${index<currentStage?'Review':index===currentStage?'Continue':'View'} →</button></article>`).join('')}</div>`;
+  return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PATH</div><h1>From beginner to <em>competent.</em></h1><p>Complete the same structured journey used across ENS departments.</p></div><section class="learning-summary"><div><span>PATH PROGRESS</span><b>${department.progress}%</b></div><div class="department-progress"><span style="width:${department.progress}%"></span></div><button class="btn" data-action="continue-learning">Continue ${esc(onboardingStages[currentStage]?.name||'learning')} →</button></section><div class="learning-stages">${onboardingStages.map((stage,index)=>`<article class="learning-stage ${index<currentStage?'completed':''} ${index===currentStage?'current':''}"><span class="stage-number">${stage.icon}</span><div><span class="stage-state">${index<currentStage?'Complete':index===currentStage?'In progress':'Not started'}</span><h3>${esc(stage.name)}</h3><p>${esc(stage.detail)}</p></div><button class="text-action" data-action="open-stage" data-stage="${index}">${index<currentStage?'Review':index===currentStage?'Continue':'View'} →</button></article>`).join('')}</div><div class="section-head learning-resources-heading"><div><div class="eyebrow">DEPARTMENT LEARNING RESOURCES</div><h2>Guides, tutorials and practice</h2></div><button class="text-action" data-action="admin-departments">Manage resources →</button></div><div class="learning-resource-grid">${(department.resources||[]).map(resource=>`<article class="learning-resource-card"><div class="resource-type">${esc(resource.type)}</div><h3>${esc(resource.title)}</h3><p>${esc(resource.stage)} · ${esc(resource.duration)}</p><button class="text-action" data-action="open-resource" data-resource-id="${esc(resource.id)}">Open resource →</button></article>`).join('')}</div>`;
 }
 function workspacePage(){
   const savedGuides=active().slice(0,3);
@@ -431,7 +471,7 @@ function publishedGuidesForSuggestion(request){
 function guideFromSuggestion(request,id){
   const title=String(request.title||'').trim(),category=String(request.category||'').trim(),summary=String(request.description||'').trim(),steps=Array.isArray(request.steps)?request.steps.map(step=>String(step).trim()).filter(Boolean):[];
   if(!title||!category||!summary||!steps.length)return null;
-  return {id,title,category,topic:title,summary,steps,keywords:[],videoId:request.videoId||'',videoTitle:request.videoTitle||'',videoSource:request.videoSource||'',videoDuration:request.videoDuration||'',time:'3 min',views:0,updated:'Just now'}
+  return {id,title,department:activeDepartment,category,topic:title,summary,steps,keywords:[],videoId:request.videoId||'',videoTitle:request.videoTitle||'',videoSource:request.videoSource||'',videoDuration:request.videoDuration||'',time:'3 min',views:0,updated:'Just now'}
 }
 function nextGuideId(){return Math.max(Date.now(),...articles.map(article=>(Number(article.id)||0)+1))}
 function queuePage(){
@@ -542,7 +582,8 @@ function requestPage(){
 function admin(){
   const rows=articles.map(a=>`<div class="manage-row"><div class="manage-title"><b>${esc(a.title)}${a.archived?' <em>Archived</em>':''}</b><small>${esc(a.category)} · ${esc(a.updated||'Knowledge guide')} · ${a.videoId?'Video ready':'No video'} · ${keywordList(a).length} search keywords</small></div><button data-edit="${a.id}">Edit</button><button data-archive="${a.id}">${a.archived?'Restore':'Archive'}</button></div>`).join('');
   const categoryRows=categories.map(category=>`<div class="admin-category-item"><b>${esc(category)}</b><span>${active().filter(a=>a.category===category).length} guides</span></div>`).join('');
-  return `<div class="page-title"><div class="eyebrow">ENS IT · CONTENT MANAGEMENT</div><h1>Administration</h1></div><p class="page-intro">Keep technical procedures accurate, current, and easy to find.</p><div class="admin-shortcuts"><button class="admin-shortcut" data-action="new-article"><span class="shortcut-symbol">＋</span><b>Create a guide</b><small>Add technical steps, search keywords, and an optional YouTube video link.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-action="new-category"><span class="shortcut-symbol">◫</span><b>Add a category</b><small>Create a category on its own, without publishing a guide.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-page="Queue"><span class="shortcut-symbol">▤</span><b>Guide review</b><small>Approve or deny guide suggestions from employees.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-page="Analytics"><span class="shortcut-symbol">↗</span><b>View analytics</b><small>Review guide usage and detailed feedback.</small><span class="arrow">→</span></button></div><section class="admin-panel admin-category-panel"><div class="panel-heading"><div><div class="eyebrow">KNOWLEDGE ORGANISATION</div><h2>Manage categories</h2></div><button class="btn" data-action="new-category">＋ Add category</button></div><div class="admin-category-list">${categoryRows}</div><p class="demo-disclaimer">Categories are stored in PostgreSQL and available to filters and the guide editor.</p></section><section class="admin-panel"><div class="panel-heading"><div><div class="eyebrow">GUIDE LIBRARY</div><h2>Manage guides</h2></div><button class="btn" data-action="new-article">＋ New guide</button></div><div class="admin-library">${rows}</div><p class="demo-disclaimer">Guide edits, video links, and keywords are stored in PostgreSQL.</p></section>`;
+  const departmentRows=departments.map(department=>`<div class="admin-category-item"><div><b>${esc(department.name)}</b><small>${active().filter(article=>article.department===department.name).length} departmental guides · ${department.progress}% journey</small></div><button class="text-action" data-admin-department="${esc(department.name)}">Manage →</button></div>`).join('');
+  return `<div class="page-title"><div class="eyebrow">ENS IT · CONTENT MANAGEMENT</div><h1>Administration</h1></div><p class="page-intro">Keep technical procedures, learning journeys, department spaces and resources accurate, current, and easy to find.</p><div class="admin-shortcuts"><button class="admin-shortcut" data-action="new-article"><span class="shortcut-symbol">＋</span><b>Create a guide</b><small>Add steps, department access, search keywords, and an optional video.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-action="admin-departments"><span class="shortcut-symbol">◫</span><b>Manage departments</b><small>Edit department focus, pages, progress, responsibilities and learning resources.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-action="new-category"><span class="shortcut-symbol">▤</span><b>Add a category</b><small>Create a category on its own, without publishing a guide.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-page="Queue"><span class="shortcut-symbol">✓</span><b>Guide review</b><small>Approve or deny guide suggestions from employees.</small><span class="arrow">→</span></button><button class="admin-shortcut" data-page="Analytics"><span class="shortcut-symbol">↗</span><b>View analytics</b><small>Review guide usage and detailed feedback.</small><span class="arrow">→</span></button></div><section class="admin-panel admin-category-panel"><div class="panel-heading"><div><div class="eyebrow">DEPARTMENT SPACES</div><h2>Learning and knowledge content</h2></div></div><div class="admin-category-list">${departmentRows}</div></section><section class="admin-panel admin-category-panel"><div class="panel-heading"><div><div class="eyebrow">KNOWLEDGE ORGANISATION</div><h2>Manage categories</h2></div><button class="btn" data-action="new-category">＋ Add category</button></div><div class="admin-category-list">${categoryRows}</div><p class="demo-disclaimer">Categories and departmental guides are stored in PostgreSQL.</p></section><section class="admin-panel"><div class="panel-heading"><div><div class="eyebrow">GUIDE LIBRARY</div><h2>Manage guides</h2></div><button class="btn" data-action="new-article">＋ New guide</button></div><div class="admin-library">${rows}</div><p class="demo-disclaimer">Administrators can edit or archive every guide and assign it to a department.</p></section>`;
 }
 function loginView(){return `<section class="login-screen"><div class="login-brand"><div class="login-slides" aria-hidden="true">${Array.from({length:5},()=>'<div class="login-slide"></div>').join('')}</div><div class="login-top"><img src="/images/ens-logo.svg" alt="ENS"><span>SIGN IN</span></div><div class="login-center"><div class="ens-word"><span class="ens-highlight">ENS</span>ight</div><div class="login-product-name">Learning Academy &amp; Knowledge Hub</div><div class="yellow-rule"></div><div class="tagline">LEARN. UNDERSTAND. GROW.</div><p>Department learning paths, practical guides, approved procedures and a personal workspace — all in one place.</p></div><div class="login-foot"><span>ENSIGHT · ENS LEARNING PLATFORM</span><span>© 2026 ENS</span></div></div><div class="login-yellow"><section class="login-card"><div class="welcome-label">— &nbsp; SECURE ACCOUNT ACCESS</div><h1>Sign in to ENSight</h1><p>Enter your ENSight username and password to continue.</p><form class="login-form" id="login-form"><label>Username<input name="username" required minlength="3" maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Your username"></label><label>Password<div class="password-field"><input name="password" type="password" required minlength="12" maxlength="256" autocomplete="current-password" placeholder="Your password"><button type="button" data-toggle-password aria-label="Show password">Show</button></div></label><div class="login-error" role="alert" hidden></div><button class="microsoft-btn" type="submit">Sign in securely <span aria-hidden="true">→</span></button><div class="login-security"><span>Protected account session</span><span>Contact your ENS administrator for access</span></div></form></section></div></section>`}
 function updateQueueUnreadCount(){
@@ -620,6 +661,10 @@ function openModal(type,a){
   editing=type==='article'?(a||null):null;
   let body;
   if(type==='department')body=`<div class="modal-head"><h2>Choose your department</h2><button class="close" data-close>×</button></div><p class="page-intro">ENSight personalises recommended learning and department pages for the space you select.</p><div class="department-switcher">${departments.map(department=>`<button class="department-choice ${department.name===activeDepartment?'selected':''}" data-select-department="${esc(department.name)}"><span>${department.icon}</span><div><b>${esc(department.name)}</b><small>${esc(department.focus)}</small></div>${department.name===activeDepartment?'✓':''}</button>`).join('')}</div>`;
+  else if(type==='department-admin'){
+    const department=departments.find(item=>item.name===String(a||activeDepartment))||departments[0];
+    body=`<div class="modal-head"><h2>Manage department</h2><button class="close" data-close>×</button></div><form class="form" id="department-admin-form"><label>Department<select name="department">${departments.map(item=>`<option ${item.name===department.name?'selected':''}>${esc(item.name)}</option>`).join('')}</select></label><div class="row"><label>Icon / symbol<input name="icon" maxlength="4" value="${esc(department.icon)}"></label><label>Journey progress (%)<input name="progress" type="number" min="0" max="100" value="${department.progress}"></label></div><label>Department focus<input name="focus" required value="${esc(department.focus)}"></label><label>Department overview<textarea name="overview" required rows="3">${esc(department.overview)}</textarea></label><label>Core responsibilities — one per line<textarea name="responsibilities" required rows="5">${esc((department.responsibilities||[]).join('\n'))}</textarea></label><label>Tools and environment — one per line<textarea name="environment" required rows="5">${esc((department.environment||[]).join('\n'))}</textarea></label><label>Knowledge pages — one per line<textarea name="pages" required rows="5">${esc((department.pages||[]).join('\n'))}</textarea></label><label>Learning resources — title | type | duration | stage<textarea name="resources" required rows="6" placeholder="Asset lifecycle | Guide | 18 min | Welcome">${esc((department.resources||[]).map(resource=>`${resource.title} | ${resource.type} | ${resource.duration} | ${resource.stage}`).join('\n'))}</textarea></label><button class="btn">Save department content</button></form>`;
+  }
   else if(type==='personal-guide'){
     const personal=a||null;
     body=`<div class="modal-head"><h2>${personal?'Edit':'Create'} personal guide</h2><button class="close" data-close>×</button></div><p class="page-intro">This guide stays private to you until you submit it for departmental review.</p><form class="form" id="personal-guide-form"><label>Guide title<input name="title" required value="${esc(personal?.title||'')}" placeholder="e.g. Prepare a laptop for a new employee"></label><div class="row"><label>Department<select name="department">${departments.map(department=>`<option ${department.name===activeDepartment?'selected':''}>${esc(department.name)}</option>`).join('')}</select></label><label>Folder<input name="folder" value="${esc(personal?.folder||'')}" placeholder="e.g. Device handovers"></label></div><label>Steps — one per line<textarea name="steps" required rows="7" placeholder="Check the asset inventory&#10;Confirm the device allocation&#10;Inspect and prepare the laptop&#10;Complete the handover">${esc(personal?Array.from({length:personal.steps||0},(_,index)=>`Step ${index+1}`).join('\n'):'')}</textarea></label><div class="personal-privacy"><span>Private draft</span><small>Visible only to you until submitted for review.</small></div><button class="btn">${personal?'Save draft':'Create draft'}</button></form>`;
@@ -630,7 +675,7 @@ function openModal(type,a){
   else if(type==='category')body=`<div class="modal-head"><h2>Add a category</h2><button class="close" data-close>×</button></div><p class="page-intro">New categories will be available in guide filters and the guide editor.</p><form class="form" id="category-form"><label>Category name<input name="category" required maxlength="40" placeholder="e.g. Collaboration tools"></label><button class="btn">Add category</button></form>`;
   else {
     const videoUrl=a?.videoId?`https://youtu.be/${a.videoId}`:'';
-    body=`<div class="modal-head"><h2>${a?'Edit':'Create'} a guide</h2><button class="close" data-close>×</button></div><form class="form" id="article-form"><label>Guide title<input name="title" required value="${esc(a?.title||'')}"></label><div class="row"><label>Category<select name="category" required>${categoryOptions(a?.category||categories[0])}</select></label><label>System / topic<input name="topic" value="${esc(a?.topic||'')}"></label></div><label>Summary<input name="summary" required value="${esc(a?.summary||'')}"></label><label>Steps — one per line<textarea name="steps" required rows="6">${esc(a?.steps.join('\n')||'')}</textarea></label><label>Search keywords<input name="keywords" value="${esc(keywordList(a||{}).join(', '))}" placeholder="e.g. login, sign-in, account locked"><small class="form-hint">Separate related terms with commas. These improve guide and assistant searches.</small></label><div class="editor-video-fields"><div class="eyebrow">ADD A VIDEO PREVIEW (OPTIONAL)</div><label>Video link (YouTube URL or video ID)<input name="videoUrl" value="${esc(videoUrl)}" placeholder="Paste a YouTube link or video ID"><small class="form-hint">The saved link creates an inline video preview on this guide. Leave blank for no video.</small></label><div class="row"><label>Video title<input name="videoTitle" value="${esc(a?.videoTitle||'')}"></label><label>Channel / source<input name="videoSource" value="${esc(a?.videoSource||'YouTube')}"></label></div><label>Video duration<input name="videoDuration" value="${esc(a?.videoDuration||'')}" placeholder="1:24"></label></div><button class="btn">${a?'Save changes':'Publish guide'}</button></form>`;
+    body=`<div class="modal-head"><h2>${a?'Edit':'Create'} a guide</h2><button class="close" data-close>×</button></div><form class="form" id="article-form"><label>Guide title<input name="title" required value="${esc(a?.title||'')}"></label><div class="row"><label>Department<select name="department">${departments.map(department=>`<option ${department.name=== (a?.department||activeDepartment)?'selected':''}>${esc(department.name)}</option>`).join('')}</select></label><label>Category<select name="category" required>${categoryOptions(a?.category||categories[0])}</select></label></div><div class="row"><label>System / topic<input name="topic" value="${esc(a?.topic||'')}"></label><label>Read time<input name="time" value="${esc(a?.time||'3 min')}" placeholder="3 min"></label></div><label>Summary<input name="summary" required value="${esc(a?.summary||'')}"></label><label>Steps — one per line<textarea name="steps" required rows="6">${esc(a?.steps.join('\n')||'')}</textarea></label><label>Search keywords<input name="keywords" value="${esc(keywordList(a||{}).join(', '))}" placeholder="e.g. login, sign-in, account locked"><small class="form-hint">Separate related terms with commas. These improve guide and assistant searches.</small></label><div class="editor-video-fields"><div class="eyebrow">ADD A VIDEO PREVIEW (OPTIONAL)</div><label>Video link (YouTube URL or video ID)<input name="videoUrl" value="${esc(videoUrl)}" placeholder="Paste a YouTube link or video ID"><small class="form-hint">The saved link creates an inline video preview on this guide. Leave blank for no video.</small></label><div class="row"><label>Video title<input name="videoTitle" value="${esc(a?.videoTitle||'')}"></label><label>Channel / source<input name="videoSource" value="${esc(a?.videoSource||'YouTube')}"></label></div><label>Video duration<input name="videoDuration" value="${esc(a?.videoDuration||'')}" placeholder="1:24"></label></div><button class="btn">${a?'Save changes':'Publish guide'}</button></form>`;
   }
   document.querySelector('#modal-root').innerHTML=`<div class="modal-back"><div class="modal">${body}</div></div>`;
 }
@@ -642,6 +687,14 @@ function openReviewDeleteConfirmation(request,publishedGuide){
 document.addEventListener('click',async e=>{
   const t=e.target.closest('button,[data-page]');
   if(!t)return;
+  if(t.dataset.action==='admin-departments'){if(role!=='admin'){toast('Administrator access is required');return}openModal('department-admin',activeDepartment);return}
+  if(t.dataset.adminDepartment){if(role!=='admin'){toast('Administrator access is required');return}openModal('department-admin',t.dataset.adminDepartment);return}
+  if(t.dataset.action==='open-resource'){
+    const department=departmentData();
+    const resource=(department.resources||[]).find(item=>item.id===t.dataset.resourceId);
+    toast(resource?`Opened ${resource.title} in this demo`:'Learning resource opened');
+    return
+  }
   if(t.dataset.action==='department-switcher'){openModal('department');return}
   if(t.dataset.selectDepartment){
     activeDepartment=t.dataset.selectDepartment;
@@ -826,6 +879,36 @@ document.addEventListener('change',async e=>{
   }
 });
 document.addEventListener('submit',async e=>{
+  if(e.target.id==='department-admin-form'){
+    e.preventDefault();
+    if(role!=='admin'){toast('Administrator access is required');return}
+    const form=new FormData(e.target);
+    const name=String(form.get('department')||'');
+    const splitLines=value=>String(value||'').split('\n').map(item=>item.trim()).filter(Boolean);
+    const resources=splitLines(form.get('resources')).map((line,index)=>{
+      const [title='',type='Guide',duration='10 min',stage='Welcome']=line.split('|').map(item=>item.trim());
+      const department=departments.find(item=>item.name===name);
+      return {id:`${department?.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')||'department'}-${index+1}`,title:type?title||`Learning resource ${index+1}`:`Learning resource ${index+1}`,type:type||'Guide',duration:duration||'10 min',stage:stage||'Welcome'};
+    });
+    const previousDepartments=departments;
+    departments=departments.map(department=>department.name===name?{
+      ...department,
+      icon:String(form.get('icon')||department.icon).trim(),
+      progress:Math.max(0,Math.min(100,Number(form.get('progress')||department.progress))),
+      focus:String(form.get('focus')||department.focus).trim(),
+      overview:String(form.get('overview')||department.overview).trim(),
+      responsibilities:splitLines(form.get('responsibilities')),
+      environment:splitLines(form.get('environment')),
+      pages:splitLines(form.get('pages')),
+      resources,
+    }:department);
+    localStorage.setItem('ens_department_config',JSON.stringify(departments));
+    if(!await persistDatabaseChanges(()=>{departments=previousDepartments})){render();return}
+    document.querySelector('#modal-root').innerHTML='';
+    render();
+    toast(`${name} department content updated`);
+    return
+  }
   if(e.target.id==='personal-guide-form'){
     e.preventDefault();
     const form=new FormData(e.target);
@@ -899,11 +982,11 @@ document.addEventListener('submit',async e=>{
   if(e.target.id==='article-form'){
     e.preventDefault();
     if(role!=='admin'){toast('Administrator demo access only');return}
-    const f=new FormData(e.target),title=String(f.get('title')||'').trim(),category=String(f.get('category')||''),steps=String(f.get('steps')||'').split('\n').map(s=>s.trim()).filter(Boolean),videoId=parseYouTubeId(f.get('videoUrl'));
+    const f=new FormData(e.target),title=String(f.get('title')||'').trim(),department=String(f.get('department')||activeDepartment),category=String(f.get('category')||''),steps=String(f.get('steps')||'').split('\n').map(s=>s.trim()).filter(Boolean),videoId=parseYouTubeId(f.get('videoUrl'));
     if(!title||!String(f.get('summary')||'').trim()||!steps.length){toast('Add a title, summary, and at least one troubleshooting step');return}
     if(!categories.includes(category)){toast('Choose a valid guide category');return}
     if(videoId===null){toast('Enter a valid YouTube URL or 11-character video ID');return}
-    const isEditing=Boolean(editing),previous=articles,data={title,category,topic:String(f.get('topic')||'').trim(),summary:String(f.get('summary')||'').trim(),steps,keywords:parseKeywords(f.get('keywords')),videoId,videoTitle:videoId?String(f.get('videoTitle')||'').trim()||title:'',videoSource:videoId?String(f.get('videoSource')||'').trim()||'YouTube':'',videoDuration:videoId?String(f.get('videoDuration')||'').trim():'',time:editing?.time||'3 min',updated:'Just now',views:editing?.views||0};
+    const isEditing=Boolean(editing),previous=articles,data={title,department,category,topic:String(f.get('topic')||'').trim(),summary:String(f.get('summary')||'').trim(),steps,keywords:parseKeywords(f.get('keywords')),videoId,videoTitle:videoId?String(f.get('videoTitle')||'').trim()||title:'',videoSource:videoId?String(f.get('videoSource')||'').trim()||'YouTube':'',videoDuration:videoId?String(f.get('videoDuration')||'').trim():'',time:String(f.get('time')||editing?.time||'3 min').trim(),updated:'Just now',views:editing?.views||0};
     if(isEditing)articles=articles.map(a=>String(a.id)===String(editing.id)?{...a,...data}:a);else articles=[{...data,id:Date.now()},...articles];
     if(!await persistDatabaseChanges(()=>{articles=previous}))return;
     editing=null;document.querySelector('#modal-root').innerHTML='';page='Admin';render();toast(isEditing?'Guide updated':'Guide created');
