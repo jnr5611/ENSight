@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-The local demo sign-in accepts `admin` for administration, `user1` for Infrastructure, `user2` for Assets, `user3` for IT Service Delivery, and `user4` for Applications. There is no `user5` account. Passwords are not checked. Each department user is kept in their assigned department; only `admin` can switch departments. Changes are saved in that browser's local storage and do not reach the ENS database. The mode is enabled only by Vite's development server and is clearly labelled in the interface.
+The local demo sign-in accepts `admin` for administration, `user1` for Infrastructure, `user2` for Assets, `user3` for IT Service Delivery, and `user4` for Applications. There is no `user5` account. Passwords are not checked. Each department user is kept in their assigned department; only `admin` can switch departments. Demo learning progress is not set or tracked. Admin has quick actions for guides, departments, and review; the full guide and category lists stay collapsed until needed. Changes are saved in that browser's local storage and do not reach the ENS database. The mode is enabled only by Vite's development server and is clearly labelled in the interface.
 
 To develop against PostgreSQL instead, set `VITE_ENSIGHT_LOCAL_DEMO=false` in `.env`, configure a database connection URL and bootstrap admin credentials, then restart Vite:
 
