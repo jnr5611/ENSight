@@ -39,6 +39,7 @@ const LOCAL_DEMO_ACCOUNTS=[
   {username:'user4',role:'employee',department:'Applications'}
 ];
 let categories=[...defaultCategories],articles=[...seeds],usage={},requests=[],feedback={},analyticsData=null,page='Home',filter='All',query='',current=null,stepsDone=new Set(),editing=null,role=null,username='',accountUsers=[],navigationHistory=[];
+let savedGuideIds=[];
 let departments=[
   {
     name:'Infrastructure',
@@ -181,7 +182,11 @@ document.addEventListener('input',e=>{const input=e.target;if(!input.matches('[d
 const oldProduct=new RegExp(['N','E','X','U','S'].join(''),'gi');
 const normalizeArticles=list=>list.map(article=>Object.fromEntries(Object.entries(article).map(([key,value])=>[key,typeof value==='string'?value.replace(oldProduct,'ENS'):Array.isArray(value)?value.map(item=>typeof item==='string'?item.replace(oldProduct,'ENS'):item):value])));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const savedGuideStorageKey=()=>`ens_saved_guides:${encodeURIComponent(username.trim().toLowerCase())}`;
+const normalizeSavedGuideIds=ids=>Array.isArray(ids)?[...new Set(ids.filter(id=>typeof id==='string'||typeof id==='number').map(String).filter(Boolean))]:[];
+function loadSavedGuideIds(){savedGuideIds=normalizeSavedGuideIds(load(savedGuideStorageKey(),[]))}
 const active=()=>articles.filter(a=>!a.archived);
+const savedArticles=()=>savedGuideIds.map(id=>active().find(article=>String(article.id)===id)).filter(Boolean);
 const departmentForArticle=article=>{
   if(article.department)return article.department;
   const id=Number(article.id),topic=String(article.topic||'').toLowerCase(),category=String(article.category||'');
@@ -208,6 +213,7 @@ async function databaseRequest(path,{method='GET',body}={}){
 }
 function setAuthenticatedUser(user){
   role=user.role;username=user.username;
+  loadSavedGuideIds();
   if(LOCAL_DEMO_MODE&&user.role==='employee'&&departments.some(department=>department.name===user.department)){
     activeDepartment=user.department;
     localStorage.setItem('ens_department',JSON.stringify(activeDepartment))
@@ -263,7 +269,7 @@ function initializeLocalDemo(){
     feedback=legacy.feedback;
   }
   accountUsers=LOCAL_DEMO_ACCOUNTS.map(user=>({...user}));
-  role=null;username='';
+  role=null;username='';savedGuideIds=[];
   localStorage.removeItem('ens_local_demo_username');
   localStorage.removeItem('ens_local_demo_users');
   page='Home';
@@ -313,7 +319,7 @@ async function initializeDatabase(){
   if(LOCAL_DEMO_MODE){initializeLocalDemo();return true}
   try{
     const authentication=await databaseRequest('/api/auth/session');
-    if(!authentication.user){role=null;username='';render();return false}
+    if(!authentication.user){role=null;username='';savedGuideIds=[];render();return false}
     setAuthenticatedUser(authentication.user);
     let state=await databaseRequest('/api/state');
     if(!state.initialized&&role==='admin')state=await databaseRequest('/api/seed',{method:'POST',body:{categories:defaultCategories,articles:seeds}});
@@ -338,6 +344,7 @@ async function initializeDatabase(){
     feedback=legacy.feedback;
     role='employee';
     username='Junior Malinga';
+    loadSavedGuideIds();
     page='Home';
     syncWeeklyDigestGuides();
     render();
@@ -525,9 +532,9 @@ function learningPathPage(){
   return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PATH</div><h1>Learn how the <em>team works.</em></h1><p>Browse the topics in any order. This demo doesn’t track completion.</p></div><section class="learning-summary"><div><span>LEARNING PATH</span><b>Pick a topic below</b></div><button class="btn" data-action="continue-learning">View learning resources →</button></section><div class="learning-stages">${onboardingStages.map((stage,index)=>`<article class="learning-stage"><span class="stage-number">${stage.icon}</span><div><span class="stage-state">Available</span><h3>${esc(stage.name)}</h3><p>${esc(stage.detail)}</p></div><button class="text-action" data-action="open-stage" data-stage="${index}">Open →</button></article>`).join('')}</div><div class="section-head learning-resources-heading"><div><div class="eyebrow">DEPARTMENT LEARNING RESOURCES</div><h2>Guides, tutorials and practice</h2></div></div><div class="learning-resource-grid">${(department.resources||[]).map(resource=>`<article class="learning-resource-card"><div class="resource-type">${esc(resource.type)}</div><h3>${esc(resource.title)}</h3><p>${esc(resource.stage)} · ${esc(resource.duration)}</p><button class="text-action" data-action="open-resource" data-resource-id="${esc(resource.id)}">Open resource →</button></article>`).join('')}</div>`;
 }
 function workspacePage(){
-  const savedGuides=departmentArticles().slice(0,3);
+  const savedGuides=savedArticles();
   const visiblePersonalGuides=LOCAL_DEMO_MODE&&role==='employee'?personalGuides.filter(guide=>guide.department===activeDepartment):personalGuides;
-  return `<div class="page-title"><div class="eyebrow">PERSONAL KNOWLEDGE</div><h1>My <em>workspace.</em></h1><p>Save useful guides, keep private notes, and group them into folders.</p></div><div class="workspace-actions"><button class="btn" data-action="personal-guide">＋ Create a personal guide</button><button class="btn outline" data-page="Articles">＋ Save an existing guide</button></div><div class="workspace-tabs"><button class="selected">Overview</button><button data-action="personal-filter" data-filter="Draft">My drafts <span>${visiblePersonalGuides.filter(g=>g.status==='Draft').length}</span></button><button data-action="personal-filter" data-filter="Saved">Saved guides <span>${savedGuides.length}</span></button><button data-action="personal-filter" data-filter="Collections">Collections <span>${new Set(visiblePersonalGuides.map(guide=>guide.folder)).size}</span></button></div><div class="workspace-grid"><section class="workspace-section"><div class="section-head"><div><div class="eyebrow">PRIVATE WORK</div><h2>My drafts</h2></div><button class="text-action" data-action="personal-filter" data-filter="Draft">View all →</button></div><div class="personal-list">${visiblePersonalGuides.map(guide=>`<article class="personal-guide"><div class="personal-guide-icon">▤</div><div><span>${esc(guide.department)} · ${esc(guide.folder)}</span><h3>${esc(guide.title)}</h3><small>${guide.steps} steps · Updated ${esc(guide.updated)} · ${esc(guide.status)}</small></div><button class="text-action" data-action="personal-guide" data-personal-id="${esc(guide.id)}">Edit →</button></article>`).join('')||'<p class="empty">No personal drafts for this department yet.</p>'}</div></section><aside class="workspace-side"><section class="panel"><div class="eyebrow">SAVED GUIDES</div><h3>My reference library</h3>${savedGuides.map(guide=>`<button class="saved-guide" data-open="${esc(guide.id)}"><b>${esc(guide.title)}</b><span>${esc(guide.category)} →</span></button>`).join('')}</section><section class="panel"><div class="eyebrow">COLLECTIONS</div><h3>Personal folders</h3><button class="collection-row"><b>Device handovers</b><span>${visiblePersonalGuides.filter(g=>g.folder==='Device handovers').length} guides</span></button><button class="collection-row"><b>Service Desk reference</b><span>${visiblePersonalGuides.filter(g=>g.folder==='Service Desk reference').length} guides</span></button></section></aside></div>`;
+  return `<div class="page-title"><div class="eyebrow">PERSONAL KNOWLEDGE</div><h1>My <em>workspace.</em></h1><p>Save useful guides, keep private notes, and group them into folders.</p></div><div class="workspace-actions"><button class="btn" data-action="personal-guide">＋ Create a personal guide</button><button class="btn outline" data-page="Articles">＋ Save an existing guide</button></div><div class="workspace-tabs"><button class="selected">Overview</button><button data-action="personal-filter" data-filter="Draft">My drafts <span>${visiblePersonalGuides.filter(g=>g.status==='Draft').length}</span></button><button data-action="personal-filter" data-filter="Saved">Saved guides <span>${savedGuides.length}</span></button><button data-action="personal-filter" data-filter="Collections">Collections <span>${new Set(visiblePersonalGuides.map(guide=>guide.folder)).size}</span></button></div><div class="workspace-grid"><section class="workspace-section"><div class="section-head"><div><div class="eyebrow">PRIVATE WORK</div><h2>My drafts</h2></div><button class="text-action" data-action="personal-filter" data-filter="Draft">View all →</button></div><div class="personal-list">${visiblePersonalGuides.map(guide=>`<article class="personal-guide"><div class="personal-guide-icon">▤</div><div><span>${esc(guide.department)} · ${esc(guide.folder)}</span><h3>${esc(guide.title)}</h3><small>${guide.steps} steps · Updated ${esc(guide.updated)} · ${esc(guide.status)}</small></div><button class="text-action" data-action="personal-guide" data-personal-id="${esc(guide.id)}">Edit →</button></article>`).join('')||'<p class="empty">No personal drafts for this department yet.</p>'}</div></section><aside class="workspace-side"><section class="panel" id="saved-guide-library"><div class="eyebrow">SAVED GUIDES</div><h3>My reference library</h3>${savedGuides.map(guide=>`<button class="saved-guide" data-open="${esc(guide.id)}"><b>${esc(guide.title)}</b><span>${esc(guide.category)} →</span></button>`).join('')||'<p class="empty saved-guide-empty">No saved guides yet. Open a guide and choose “Save to My Workspace” to keep it here.</p>'}</section><section class="panel"><div class="eyebrow">COLLECTIONS</div><h3>Personal folders</h3><button class="collection-row"><b>Device handovers</b><span>${visiblePersonalGuides.filter(g=>g.folder==='Device handovers').length} guides</span></button><button class="collection-row"><b>Service Desk reference</b><span>${visiblePersonalGuides.filter(g=>g.folder==='Service Desk reference').length} guides</span></button></section></aside></div>`;
 }
 function articleList(){
   const department=departmentData();
@@ -538,7 +545,15 @@ function articleList(){
     const haystack=searchableText(article).toLowerCase();
     return matchesCategory&&haystack.includes(query.toLowerCase().trim());
   });
-  return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · KNOWLEDGE HUB</div><h1>${esc(department.name)} <em>knowledge.</em></h1><p>Approved guides and procedures available in this department space.</p></div><div class="toolbar"><label class="search-box">⌕ <input id="library-search" value="${esc(query)}" placeholder="Search ${esc(department.name)} guides, systems or keywords"><div class="search-suggestions" id="library-search-suggestions" role="listbox"></div></label><span>${list.length} of ${departmentList.length} guides</span></div><div class="filters"><button class="filter ${filter==='All'?'selected':''}" data-category="All">All ${esc(department.name)} guides</button>${departmentCategories.map(category=>`<button class="filter ${filter===category?'selected':''}" data-category="${esc(category)}">${esc(category)} <span>${departmentList.filter(article=>article.category===category).length}</span></button>`).join('')}</div><div class="cards">${list.length?list.map(article=>card(article,`${esc(department.name)} · ${actualUses(article).toLocaleString()} uses`)).join(''):'<div class="empty">No guides match this department and search. Try another keyword or clear the category.</div>'}</div>`;
+  return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · KNOWLEDGE HUB · GUIDES</div><h1>Browse ${esc(department.name)} <em>guides.</em></h1><p>Search approved procedures and how-to guides for this department.</p></div><div class="toolbar"><label class="search-box">⌕ <input id="library-search" value="${esc(query)}" placeholder="Search ${esc(department.name)} guides, systems or keywords"><div class="search-suggestions" id="library-search-suggestions" role="listbox"></div></label><span>${list.length} of ${departmentList.length} guides</span></div><div class="filters"><button class="filter ${filter==='All'?'selected':''}" data-category="All">All ${esc(department.name)} guides</button>${departmentCategories.map(category=>`<button class="filter ${filter===category?'selected':''}" data-category="${esc(category)}">${esc(category)} <span>${departmentList.filter(article=>article.category===category).length}</span></button>`).join('')}</div><div class="cards">${list.length?list.map(article=>card(article,`${esc(department.name)} · ${actualUses(article).toLocaleString()} uses`)).join(''):'<div class="empty">No guides match this department and search. Try another keyword or clear the category.</div>'}</div>`;
+}
+function knowledgeHubPage(){
+  const department=departmentData();
+  const departmentList=departmentArticles();
+  const categoryCount=new Set(departmentList.map(article=>article.category)).size;
+  const resources=department.resources||[];
+  const recommendedGuides=departmentRecommendations(3);
+  return `<div class="page-title hub-heading"><div class="eyebrow">${esc(department.name.toUpperCase())} · KNOWLEDGE HUB</div><h1>Your department <em>knowledge hub.</em></h1><p>Find practical guides, browse learning paths, and explore approved knowledge for ${esc(department.name)}.</p></div><section class="hub-search-panel"><div><div class="eyebrow">SEARCH THE KNOWLEDGE HUB</div><h2>What do you need to know?</h2><p>Search guides, systems, and procedures in your department.</p></div><div class="hub-search-row"><label class="search-box">⌕ <input id="hub-search" aria-label="Search guides, systems, and procedures" value="${esc(query)}" placeholder="Try a topic or system name"></label><button class="btn" type="button" data-action="hub-search">Search guides →</button></div></section><section class="hub-section"><div class="section-head"><div><div class="eyebrow">EXPLORE</div><h2>Choose where to start</h2></div></div><div class="hub-entry-grid"><button class="hub-entry-card" data-page="LearningPath"><span class="hub-entry-icon">◎</span><span class="eyebrow">LEARNING PATHS</span><strong class="hub-entry-title">Build knowledge step by step</strong><span class="hub-entry-detail">${onboardingStages.length} topics · ${resources.length} department resources</span><span class="hub-entry-action">Explore learning paths →</span></button><button class="hub-entry-card" data-page="Articles"><span class="hub-entry-icon">⌕</span><span class="eyebrow">APPROVED GUIDES</span><strong class="hub-entry-title">Find a practical answer</strong><span class="hub-entry-detail">${departmentList.length} guides with clear steps and procedures</span><span class="hub-entry-action">Browse all guides →</span></button><button class="hub-entry-card" data-page="Categories"><span class="hub-entry-icon">▦</span><span class="eyebrow">CATEGORIES</span><strong class="hub-entry-title">Explore by topic</strong><span class="hub-entry-detail">${categoryCount} ${categoryCount===1?'category':'categories'} used across department guides</span><span class="hub-entry-action">Browse categories →</span></button><button class="hub-entry-card" data-page="Assistant"><span class="hub-entry-icon">✳</span><span class="eyebrow">REFERENCE ASSISTANT</span><strong class="hub-entry-title">Not sure what to search?</strong><span class="hub-entry-detail">Describe an issue to find relevant approved guides.</span><span class="hub-entry-action">Ask the assistant →</span></button></div></section><section class="hub-section hub-popular"><div class="section-head"><div><div class="eyebrow">RECOMMENDED FOR ${esc(department.name.toUpperCase())}</div><h2>Guides to start with</h2></div><button class="text-action" data-page="Articles">Browse all guides →</button></div><div class="cards">${recommendedGuides.length?recommendedGuides.map(item=>card(item.article,item.reason)).join(''):'<div class="empty">No published guides are available in this department yet.</div>'}</div></section>`;
 }
 function categoriesPage(){
   const department=departmentData();
@@ -799,7 +814,10 @@ function feedbackForm(a){
   const reasons=['Steps are unclear','Information is out of date','Missing detail or troubleshooting step','Video did not help','Other'];
   return `<form class="article-feedback" id="guide-feedback-form" data-id="${a.id}"><div class="feedback-heading"><b>Was this guide useful?</b><p>Tell us what worked or what needs changing.</p></div><fieldset><legend>How useful was this guide?</legend><div class="feedback-ratings">${ratings.map(([value,label])=>`<label class="feedback-rating"><input type="radio" name="rating" value="${value}" ${entry.rating===value?'checked':''} required><span>${label}</span></label>`).join('')}</div></fieldset><label class="feedback-reason">What should we change?<select name="reason"><option value="">Choose an option (optional)</option>${reasons.map(reason=>`<option ${entry.reason===reason?'selected':''}>${reason}</option>`).join('')}</select></label><label class="feedback-comment">More detail<textarea name="comment" maxlength="600" rows="3" placeholder="What was missing or unclear?">${esc(entry.comment||'')}</textarea></label><small class="feedback-note">Do not include passwords, MFA codes, or other sensitive information.</small><button class="btn">${saved?'Update feedback':'Send feedback'}</button></form>`;
 }
-function detail(a){return `<div class="detail-layout detail-only"><article class="detail"><div class="eyebrow">${ico(a.category)} &nbsp; ${esc(a.category)} · ${esc(a.time)} read</div><h1>${esc(a.title)}</h1><p class="summary">${esc(a.summary)}</p>${guideVideo(a)}<div class="eyebrow" style="margin:24px 0 6px">GUIDE STEPS · ${stepsDone.size} OF ${a.steps.length} CHECKED</div><h2>Try these steps</h2>${a.steps.map((s,i)=>`<button class="step ${stepsDone.has(i)?'done':''}" data-step="${i}"><span class="n">${stepsDone.has(i)?'✓':String(i+1).padStart(2,'0')}</span><span class="words"><b>STEP ${i+1}</b><br>${esc(s)}</span></button>`).join('')}${feedbackForm(a)}</article></div>`}
+function detail(a){
+  const isSaved=savedGuideIds.includes(String(a.id));
+  return `<div class="detail-layout detail-only"><article class="detail"><div class="eyebrow">${ico(a.category)} &nbsp; ${esc(a.category)} · ${esc(a.time)} read</div><div class="guide-title-row"><h1>${esc(a.title)}</h1><button class="save-guide-button ${isSaved?'is-saved':''}" type="button" data-action="toggle-saved-guide" data-guide-id="${esc(a.id)}" aria-pressed="${isSaved}"><span aria-hidden="true">${isSaved?'✓':'＋'}</span>${isSaved?'Remove from My Workspace':'Save to My Workspace'}</button></div><p class="summary">${esc(a.summary)}</p>${guideVideo(a)}<div class="eyebrow" style="margin:24px 0 6px">GUIDE STEPS · ${stepsDone.size} OF ${a.steps.length} CHECKED</div><h2>Try these steps</h2>${a.steps.map((s,i)=>`<button class="step ${stepsDone.has(i)?'done':''}" data-step="${i}"><span class="n">${stepsDone.has(i)?'✓':String(i+1).padStart(2,'0')}</span><span class="words"><b>STEP ${i+1}</b><br>${esc(s)}</span></button>`).join('')}${feedbackForm(a)}</article></div>`
+}
 function assistant(){return `<div class="page-title"><div class="eyebrow">ENS TROUBLESHOOTING ASSISTANT</div><h1>Search the guides with <em>CaptENS.</em></h1><p>Describe what’s going wrong to find steps from the published ENSight guides.</p></div><section class="assistant"><div class="captens-banner"><span class="captens-mark">C</span><div><b>ENSight guide search</b><p>Describe an issue or choose an example. CaptENS looks for a match in the published guides.</p></div><span class="captens-status">GUIDE-BASED</span></div><div class="chatbox" id="chat" aria-live="polite"><div class="bot-msg"><b>What’s not working?</b><p>Name the app or device, describe what happened, and include any error message. Don’t include passwords or MFA codes.</p></div><div class="suggestions" id="assistant-suggestions">${['Outlook is not syncing','Teams camera or microphone issue','Connect to Wi-Fi or VPN','Reset my password'].map(s=>`<button type="button" data-ask="${esc(s)}">${esc(s)}</button>`).join('')}</div><form class="compose" id="ask-form"><input id="ask-input" maxlength="500" autocomplete="off" placeholder="Describe the issue, app, or error…" aria-label="Describe your IT issue"><button class="btn">Search guides →</button></form></div><p class="assistant-disclaimer">CaptENS searches published ENSight guides only. It doesn’t use an external AI service.</p></section>`}
 function requestPage(){
   const samples=[...requests.filter(request=>request.type!=='knowledge-suggestion'),
@@ -897,9 +915,10 @@ function render(){
   if(footerAuth)footerAuth.textContent=LOCAL_DEMO_MODE?'Local demo · no account authentication':'Secure username and password sign-in';
   const departmentLabel=document.querySelector('#department-label');
   if(departmentLabel)departmentLabel.textContent=activeDepartment.toUpperCase();
-  document.querySelector('#crumb-page').textContent=current?'Knowledge Page':({Home:'Overview',Department:'Department Space',LearningPath:'Learning Paths',Workspace:'My Learning Workspace',Articles:'Knowledge Hub',Categories:'Categories',Assistant:'Reference Assistant',NewRequest:'Suggest a Guide',Requests:'My Requests',Admin:'Administration',Queue:'Guide Review',Analytics:'Analytics',Settings:'Settings'}[page]||'Overview');
-  document.querySelectorAll('.nav').forEach(n=>n.classList.toggle('active',n.dataset.page===page));
-  let views={Home:home,Department:departmentPage,LearningPath:learningPathPage,Workspace:workspacePage,Articles:articleList,Categories:categoriesPage,Assistant:assistant,NewRequest:requestFormPage,Requests:requestPage,Admin:admin,Queue:queuePage,Analytics:analyticsPage,Settings:settingsPage};
+  document.querySelector('#crumb-page').textContent=current?'Knowledge Page':({Home:'Overview',Department:'Department Space',KnowledgeHub:'Knowledge Hub',LearningPath:'Learning Paths',Workspace:'My Learning Workspace',Articles:'Browse Guides',Categories:'Categories',Assistant:'Reference Assistant',NewRequest:'Suggest a Guide',Requests:'My Requests',Admin:'Administration',Queue:'Guide Review',Analytics:'Analytics',Settings:'Settings'}[page]||'Overview');
+  const activeNavPage=['KnowledgeHub','LearningPath','Articles','Categories'].includes(page)?'KnowledgeHub':page;
+  document.querySelectorAll('.nav').forEach(n=>n.classList.toggle('active',n.dataset.page===activeNavPage));
+  let views={Home:home,Department:departmentPage,KnowledgeHub:knowledgeHubPage,LearningPath:learningPathPage,Workspace:workspacePage,Articles:articleList,Categories:categoriesPage,Assistant:assistant,NewRequest:requestFormPage,Requests:requestPage,Admin:admin,Queue:queuePage,Analytics:analyticsPage,Settings:settingsPage};
   const app=document.querySelector('#app');
   app.innerHTML=current?detail(current):(views[page]||home)();
   if(LOCAL_DEMO_MODE)app.insertAdjacentHTML('afterbegin','<aside class="local-demo-banner" role="status"><b>LOCAL DEMO</b><span>Changes are saved only in this browser. No database or real account authentication is used.</span></aside>');
@@ -910,7 +929,8 @@ function render(){
   if(page!=='Home'){
     const backBar=document.createElement('div');
     backBar.className='view-backbar';
-    backBar.innerHTML=`<button type="button" class="view-back-button" data-action="back" aria-label="Go back"><span aria-hidden="true">←</span><b>Back</b></button><span class="view-back-current">${esc(current?'Knowledge Page':({Department:'Department Space',LearningPath:'Learning Paths',Workspace:'My Learning Workspace',Articles:'Knowledge Hub',Categories:'Categories',Assistant:'Reference Assistant',NewRequest:'Suggest a Guide',Requests:'My Requests',Admin:'Administration',Queue:'Guide Review',Analytics:'Analytics',Settings:'Settings'}[page]||'Page'))}</span><button type="button" class="view-overview-button" data-page="Home">Back to overview <span aria-hidden="true">→</span></button>`;
+    const knowledgeHubSubpage=['LearningPath','Articles','Categories'].includes(page);
+    backBar.innerHTML=`<button type="button" class="view-back-button" data-action="back" aria-label="Go back"><span aria-hidden="true">←</span><b>Back</b></button><span class="view-back-current">${esc(current?'Knowledge Page':({KnowledgeHub:'Knowledge Hub',Department:'Department Space',LearningPath:'Learning Paths',Workspace:'My Learning Workspace',Articles:'Browse Guides',Categories:'Categories',Assistant:'Reference Assistant',NewRequest:'Suggest a Guide',Requests:'My Requests',Admin:'Administration',Queue:'Guide Review',Analytics:'Analytics',Settings:'Settings'}[page]||'Page'))}</span><button type="button" class="view-overview-button" data-page="${knowledgeHubSubpage?'KnowledgeHub':'Home'}">${knowledgeHubSubpage?'Back to Knowledge Hub':'Back to overview'} <span aria-hidden="true">→</span></button>`;
     app.prepend(backBar);
   }
   if(showLoginArrival){
@@ -1078,7 +1098,14 @@ document.addEventListener('click',async e=>{
     return
   }
   if(t.dataset.action==='personal-filter'){
-    toast(t.dataset.filter==='Saved'?'Saved guide library selected':t.dataset.filter==='Collections'?'Personal collections selected':'Showing your private drafts');
+    if(t.dataset.filter==='Saved'){
+      const library=document.querySelector('#saved-guide-library');
+      if(!library){toast('Saved guide library is not available');return}
+      library.scrollIntoView({behavior:motionLevel===2?'smooth':'auto',block:'center'});
+      if(!savedArticles().length)toast('No saved guides yet. Open a guide and choose Save to My Workspace.');
+      return
+    }
+    toast(t.dataset.filter==='Collections'?'Personal collections selected':'Showing your private drafts');
     return
   }
   if(t.dataset.action==='open-stage'){
@@ -1110,7 +1137,7 @@ document.addEventListener('click',async e=>{
       try{await databaseRequest('/api/auth/logout',{method:'POST'})}
       catch(error){toast(`Could not sign out securely: ${error.message}`);return}
     }
-    role=null;username='';if(!LOCAL_DEMO_MODE)accountUsers=[];navigationHistory=[];current=null;page='Home';render();return
+    role=null;username='';savedGuideIds=[];if(!LOCAL_DEMO_MODE)accountUsers=[];navigationHistory=[];current=null;page='Home';render();return
   }
   if(t.dataset.review){
     if(role!=='admin'){toast('Administrator demo access only');return}
@@ -1222,6 +1249,23 @@ document.addEventListener('click',async e=>{
     toast(hasReferences?`Category deleted. Existing content moved to ${replacementCategory}.`:'Category deleted');return
   }
   if(t.dataset.category){navigateTo('Articles',{nextFilter:t.dataset.category});return}
+  if(t.dataset.action==='toggle-saved-guide'){
+    const id=String(t.dataset.guideId||'');
+    if(!id||!active().some(article=>String(article.id)===id)){toast('This guide is no longer available');return}
+    const wasSaved=savedGuideIds.includes(id);
+    const previous=savedGuideIds;
+    savedGuideIds=wasSaved?savedGuideIds.filter(savedId=>savedId!==id):[id,...savedGuideIds];
+    try{localStorage.setItem(savedGuideStorageKey(),JSON.stringify(savedGuideIds))}
+    catch(error){
+      savedGuideIds=previous;
+      console.error('[ENSight] Could not update saved guides in browser storage',error);
+      toast(`Could not ${wasSaved?'remove':'save'} this guide: ${error.message}`);
+      return
+    }
+    render();
+    toast(wasSaved?'Removed from My Learning Workspace':'Saved to My Learning Workspace');
+    return
+  }
   if(t.dataset.digestOpen){document.querySelector('#modal-root').innerHTML='';t.dataset.open=t.dataset.digestOpen}
   if(t.dataset.open){
     navigationHistory.push(routeState());current=active().find(a=>String(a.id)===t.dataset.open);
@@ -1235,6 +1279,7 @@ document.addEventListener('click',async e=>{
   if(t.dataset.action==='new-category'){if(role!=='admin'){toast('Administrator demo access only');return}openModal('category');return}
   if(t.dataset.action==='new-article'){if(role!=='admin'){toast('Administrator demo access only');return}openModal('article');return}
   if(t.dataset.action==='search'){navigateTo('Articles',{nextQuery:document.querySelector('#hero-search')?.value||''});return}
+  if(t.dataset.action==='hub-search'){navigateTo('Articles',{nextQuery:document.querySelector('#hub-search')?.value.trim()||''});return}
   if(t.dataset.action==='weekly-digest'||t.dataset.action==='notifications'){openModal('notifications');render();return}
   if(t.dataset.action==='profile'){
     let menu=document.querySelector('#profile-menu');if(menu){menu.remove();return}
@@ -1500,6 +1545,11 @@ function ask(text){
 }
 document.querySelectorAll('[data-page]').forEach(()=>{});
 document.addEventListener('keydown',e=>{
+  if(e.target.id==='hub-search'&&e.key==='Enter'){
+    e.preventDefault();
+    navigateTo('Articles',{nextQuery:e.target.value.trim()});
+    return
+  }
   if(e.target.id==='global-search'&&e.key==='Enter'){
     e.preventDefault();
     document.querySelector('#global-search-suggestions').innerHTML='';

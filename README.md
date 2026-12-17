@@ -13,10 +13,10 @@ The app has two runtime modes:
 | --- | --- |
 | Overview | Shows department-specific guide recommendations and shortcuts. |
 | Department Space | Presents a department’s overview, responsibilities, tools and environment, learning resources, and pages. |
-| Learning Paths | Groups learning topics and department resources. Resources can be labeled by type, duration, and learning stage. |
-| Knowledge Hub | Lets employees browse and search guides by category, open step-by-step instructions, and submit feedback. |
+| Knowledge Hub | Acts as the department’s knowledge home, with search, recommended guides, topic categories, learning paths, and an entry to the Reference Assistant. |
+| Learning Paths | Reached from the Knowledge Hub; groups learning topics and department resources, which can be labeled by type, duration, and learning stage. |
 | Reference Assistant | Searches the published ENSight guide collection for relevant help. It does not send queries to an external AI service. |
-| My Learning Workspace | Provides personal drafts, saved guides, and collections. |
+| My Learning Workspace | Provides personal drafts, saved guide shortcuts, and collections. Drafts and saved references are stored in this browser under the signed-in username; they do not sync across devices. |
 | Guide suggestions | Lets employees submit guide ideas for administrator review before publication. Suggestions are not sent to an external ticketing system. |
 | Administration | Lets administrators create, edit, and archive guides; manage categories; update department information and symbols; and manage learning resources. |
 | Guide Review | Lets administrators review, approve, or decline submitted guide suggestions. |
@@ -150,4 +150,4 @@ scripts/import-sqlite-to-postgres.js
 - ENSight is a learning and knowledge hub, not a replacement for an external IT ticketing system.
 - The Reference Assistant matches queries against ENSight’s published guide content; it is not a general-purpose chatbot.
 - Learning resources can be organized and displayed by department, but the demo does not track completion or progress.
-- Local demo data and browser preferences are local to the browser profile. PostgreSQL mode is required for server-backed shared content and accounts.
+- Local demo data and browser preferences are local to the browser profile. Personal drafts and saved guide references are browser-local, keyed by username, and are not synced across devices. PostgreSQL mode is required for server-backed shared content and accounts.
