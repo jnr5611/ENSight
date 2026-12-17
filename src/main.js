@@ -40,6 +40,11 @@ const LOCAL_DEMO_ACCOUNTS=[
 ];
 let categories=[...defaultCategories],articles=[...seeds],usage={},requests=[],feedback={},analyticsData=null,page='Home',filter='All',query='',current=null,stepsDone=new Set(),editing=null,role=null,username='',accountUsers=[],navigationHistory=[];
 let savedGuideIds=[];
+let managedDepartmentName='',departmentAdminTab='details',resourceObjectUrls=[],resourceTypeFilter='All';
+const stripDepartmentProgress=department=>{
+  const {progress,...content}=department;
+  return content
+};
 let departments=[
   {
     name:'Infrastructure',
@@ -79,11 +84,21 @@ let departments=[
     responsibilities:['Triage and manage support tickets','Diagnose common user issues','Use Microsoft 365 and Jamf procedures','Escalate incidents to the correct team'],
     environment:['Service desk and ticketing tools','Microsoft 365 administration','Jamf device management','Remote support and approved knowledge guides'],
     pages:['Getting Started','Ticket Management','User Support','Jamf Enrolment','Microsoft 365','Escalation Paths'],
+    learningStages:[
+      {id:'it-service-desk-fundamentals',name:'Service Desk fundamentals',detail:'Understand the support role and a consistent employee experience',content:'# The Service Desk role\n\nThe Service Desk is the first point of contact for technology questions and incidents. Own each request until it is resolved or clearly handed to the right team.\n\n## A good support interaction\n\n- Confirm who is affected and how to contact them.\n- Listen, clarify the impact, and agree on the next update.\n- Use approved procedures and explain technical steps in plain language.\n- Record what happened so another technician can continue without starting over.\n\n## Protect accounts and information\n\nVerify identity using the approved process before discussing account-specific details. Never ask for a password or MFA code, and do not bypass access approvals.'},
+      {id:'it-ticket-triage',name:'Ticket triage & prioritisation',detail:'Capture impact, urgency, evidence, ownership, and next actions',content:'# Make each ticket actionable\n\nA useful ticket lets another technician understand the issue, its impact, and what should happen next.\n\n## Intake checklist\n\n- Record the affected person, device, service, and best contact method.\n- Capture the exact error, when it began, and whether it is still happening.\n- Ask who else is affected and whether work is blocked or a safe workaround exists.\n- Note checks already completed and their results; do not record passwords or authentication codes.\n\n## Set priority and ownership\n\nApply the organisation’s impact and urgency rules rather than guessing. Route the ticket to the correct queue, name the next owner, and set a realistic update expectation. Reassess priority if the impact changes.'},
+      {id:'it-user-and-m365-support',name:'Account, device & Microsoft 365 support',detail:'Work through safe first checks for common employee support requests',content:'# Start with safe, reversible checks\n\nConfirm the user, device, service, and scope before troubleshooting. Check for a known service issue and use the approved runbook for the affected system.\n\n## Common support flow\n\n- For Outlook or OneDrive sync, confirm connectivity, account status, and the exact error before retrying.\n- For Teams audio or video, check the selected device and app permissions, then test again.\n- For access problems, verify identity and follow the approved account recovery process.\n- For a new starter, confirm approved access, device assignment, and required applications.\n\n## Keep the employee informed\n\nExplain what you are checking, avoid promising a resolution time you cannot control, and record the result of each step. Escalate suspected security incidents immediately through the designated process.'},
+      {id:'it-jamf-enrolment',name:'Jamf device enrolment',detail:'Prepare and verify a managed Mac using the approved enrolment process',content:'# Before enrolment\n\nConfirm the device is assigned to the right person and that the request has the required approval. Check the serial number and use the current Jamf and device setup procedures.\n\n## Enrol and verify\n\n- Start enrolment through the approved setup flow.\n- Complete the management prompts without bypassing security controls.\n- Confirm the Mac appears in the correct Jamf inventory record.\n- Check that required configuration profiles and applications begin installing.\n- Record any error and escalate with the device serial number and troubleshooting already completed.\n\nDo not remove management profiles or use a personal Apple account to work around an enrolment issue.'},
+      {id:'it-escalation-handover',name:'Escalation & handover',detail:'Route complex incidents with a clear, useful technical handover',content:'# Escalate with context\n\nEscalate when an issue is outside your access or expertise, affects multiple people or a critical service, may involve a security incident, or remains unresolved after the approved checks.\n\n## Include in the handover\n\n- Impact, affected users or services, and when the issue started.\n- Relevant device details, exact error messages, and safe evidence.\n- Checks performed and their outcomes; clearly identify what has not been tried.\n- Current owner, urgency, workaround, and the next update expected.\n\nKeep the original ticket linked to the escalation and tell the employee who owns the next step. Do not send credentials, MFA codes, or unnecessary personal information.'}
+    ],
     resources:[
-      {id:'it-101',title:'Ticket ownership and prioritisation',type:'Guide',duration:'12 min',stage:'Core responsibilities'},
-      {id:'it-102',title:'First-day employee support checklist',type:'Template',duration:'10 min',stage:'Standard operating procedures'},
-      {id:'it-103',title:'Troubleshoot a Microsoft 365 incident',type:'Tutorial',duration:'20 min',stage:'Practical training'},
-      {id:'it-104',title:'Customer-safe escalation scenario',type:'Quiz',duration:'8 min',stage:'Knowledge check'}
+      {id:'it-demo-ticket-triage',title:'Ticket ownership and prioritisation',type:'Guide',duration:'12 min',stage:'Ticket triage & prioritisation',description:'A concise guide to collecting the right details, applying impact and urgency rules, and assigning clear ownership.'},
+      {id:'it-demo-ticket-checklist-pdf',title:'Service Desk ticket intake checklist',type:'Document',duration:'1 page',stage:'Ticket triage & prioritisation',description:'Printable demo checklist for recording an actionable support request.',externalUrl:'/demo-resources/service-desk-ticket-intake-checklist.pdf'},
+      {id:'it-demo-handover-docx',title:'Incident handover template',type:'Document',duration:'Word document',stage:'Escalation & handover',description:'Editable demo template for documenting impact, evidence, troubleshooting, ownership, and the next update.',externalUrl:'/demo-resources/service-desk-handover-template.docx'},
+      {id:'it-demo-teams-video',title:'Microsoft Teams audio and video troubleshooting',type:'Video',duration:'1:12',stage:'Account, device & Microsoft 365 support',description:'Short video walkthrough for checking microphone, camera, and speaker settings in Teams.',externalUrl:'https://www.youtube.com/watch?v=j4sNe8yGatc'},
+      {id:'it-demo-outlook-video',title:'Outlook sync troubleshooting',type:'Video',duration:'0:48',stage:'Account, device & Microsoft 365 support',description:'Short video walkthrough of common Outlook sync checks.',externalUrl:'https://www.youtube.com/watch?v=3HytKZYEJk0'},
+      {id:'it-demo-jamf-guide',title:'Jamf enrolment verification guide',type:'Guide',duration:'8 min',stage:'Jamf device enrolment',description:'Use this checklist to confirm device assignment, enrolment status, profiles, and required applications.'},
+      {id:'it-demo-service-health',title:'Microsoft 365 service health reference',type:'Document',duration:'Online reference',stage:'Account, device & Microsoft 365 support',description:'Official Microsoft Learn guidance for checking the health status of Microsoft 365 services.',externalUrl:'https://learn.microsoft.com/en-us/microsoft-365/enterprise/view-service-health?view=o365-worldwide'}
     ]
   },
   {
@@ -100,8 +115,92 @@ let departments=[
       {id:'apps-103',title:'Coding standards and pull requests',type:'Guide',duration:'15 min',stage:'Core responsibilities'},
       {id:'apps-104',title:'Safe deployment and rollback exercise',type:'Scenario',duration:'25 min',stage:'Knowledge check'}
     ]
+  },
+  {
+    name:'Training/ Testing department',
+    icon:'◉',
+    focus:'Training content, learning resources, procedure testing and knowledge checks',
+    overview:'A dedicated space for developing, testing and improving training materials and practical learning resources.',
+    responsibilities:['Prepare and review training materials','Test guides and procedures for clarity','Coordinate practical learning exercises','Share improvement feedback with content owners'],
+    environment:['ENSight Knowledge Hub','Department learning paths','Training guides and exercises','Guide review and feedback tools'],
+    pages:['Getting Started','Training Resources','Guide Testing','Content Review'],
+    resources:[]
   }
 ];
+const defaultLearningPathStages=[
+  {name:'Welcome',detail:'Department overview and team structure',content:''},
+  {name:'The environment',detail:'Systems, tools and technologies',content:''},
+  {name:'Core responsibilities',detail:'What the team handles every day',content:''},
+  {name:'Standard operating procedures',detail:'Step-by-step processes and workflows',content:''},
+  {name:'Practical training',detail:'Tutorials and simulated scenarios',content:''},
+  {name:'Knowledge check',detail:'Short quiz confirms understanding',content:''},
+  {name:'Wrap-up',detail:'Review what you learned and plan next steps',content:''}
+];
+const normalizeLearningPathStages=stages=>(Array.isArray(stages)?stages:defaultLearningPathStages)
+  .filter(stage=>stage&&typeof stage.name==='string'&&stage.name.trim()).map((stage,index)=>{
+    const name=stage.name.trim(),slug=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'page';
+    return {id:typeof stage.id==='string'&&stage.id.trim()?stage.id.trim():`stage-${slug}-${index+1}`,name,detail:typeof stage.detail==='string'?stage.detail.trim():'',content:typeof stage.content==='string'?stage.content:''}
+  })
+departments=departments.map(department=>({...department,learningStages:normalizeLearningPathStages(department.learningStages)}));
+const seededDepartments=departments.map(stripDepartmentProgress);
+const defaultDepartments=seededDepartments;
+const DEPARTMENT_DEMO_DATA_VERSION=1;
+let deletedDepartmentNames=[];
+const departmentConfigState=()=>({departments,deletedDepartmentNames,demoDataVersion:DEPARTMENT_DEMO_DATA_VERSION});
+function isUnchangedDefaultLearningPath(stages){
+  const starterStages=normalizeLearningPathStages(defaultLearningPathStages);
+  const savedStages=normalizeLearningPathStages(stages);
+  return savedStages.length===starterStages.length&&savedStages.every((stage,index)=>{
+    const starter=starterStages[index];
+    return stage.id===starter.id&&stage.name===starter.name&&stage.detail===starter.detail&&!stage.content.trim()
+  })
+}
+function isUnchangedLegacyItResource(resource){
+  const legacy={
+    'it-101':['Ticket ownership and prioritisation','Guide','12 min','Core responsibilities'],
+    'it-102':['First-day employee support checklist','Template','10 min','Standard operating procedures'],
+    'it-103':['Troubleshoot a Microsoft 365 incident','Tutorial','20 min','Practical training'],
+    'it-104':['Customer-safe escalation scenario','Quiz','8 min','Knowledge check']
+  }[resource?.id];
+  return Boolean(legacy&&resource.title===legacy[0]&&resource.type===legacy[1]&&resource.duration===legacy[2]&&resource.stage===legacy[3]&&!resource.description&&!resource.externalUrl&&!(Array.isArray(resource.files)&&resource.files.length))
+}
+function mergeDepartmentConfig(config){
+  const shouldSeedServiceDeliveryDemoData=(Number(config?.demoDataVersion)||0)<DEPARTMENT_DEMO_DATA_VERSION;
+  const defaultNames=new Map(seededDepartments.map(department=>[department.name.toLowerCase(),department.name]));
+  deletedDepartmentNames=[...new Set((Array.isArray(config?.deletedDepartmentNames)?config.deletedDepartmentNames:[])
+    .map(name=>defaultNames.get(String(name).trim().toLowerCase()))
+    .filter(Boolean))];
+  const savedDepartments=Array.isArray(config)?config:Array.isArray(config?.departments)?config.departments:[];
+  const configuredByName=new Map();
+  for(const item of savedDepartments){
+    if(!item||typeof item.name!=='string'||!item.name.trim())continue;
+    const department=stripDepartmentProgress(item),name=department.name.trim();
+    configuredByName.set(name.toLowerCase(),{...department,learningStages:normalizeLearningPathStages(department.learningStages),name});
+  }
+  const deletedNames=new Set(deletedDepartmentNames.map(name=>name.toLowerCase()));
+  return [
+    ...seededDepartments.filter(department=>!deletedNames.has(department.name.toLowerCase())).map(department=>{
+      const configured=configuredByName.get(department.name.toLowerCase());
+      if(!configured)return department;
+      if(shouldSeedServiceDeliveryDemoData&&department.name==='IT Service Delivery'){
+        const resources=Array.isArray(configured.resources)?configured.resources:[];
+        const migratedResources=resources.filter(resource=>!isUnchangedLegacyItResource(resource));
+        const resourceIds=new Set(migratedResources.map(resource=>String(resource.id)));
+        for(const resource of department.resources||[]){
+          if(!resourceIds.has(String(resource.id)))migratedResources.push(resource)
+        }
+        return {
+          ...department,...configured,
+          learningStages:isUnchangedDefaultLearningPath(configured.learningStages)?normalizeLearningPathStages(department.learningStages):normalizeLearningPathStages(configured.learningStages),
+          resources:migratedResources,
+          name:department.name
+        }
+      }
+      return {...department,...configured,learningStages:normalizeLearningPathStages(configured.learningStages),name:department.name};
+    }),
+    ...[...configuredByName.entries()].filter(([name])=>!defaultNames.has(name)&&!deletedNames.has(name)).map(([,department])=>({...department,learningStages:normalizeLearningPathStages(department.learningStages)}))
+  ]
+}
 const departmentIconChoices=[
   {symbol:'◈',label:'Network'},
   {symbol:'▣',label:'Assets'},
@@ -123,52 +222,38 @@ function departmentIconOptions(currentIcon){
     :[{symbol:icon,label:'Current symbol'},...departmentIconChoices];
   return choices.map(choice=>`<option value="${esc(choice.symbol)}" ${choice.symbol===icon?'selected':''}>${esc(choice.symbol)} ${esc(choice.label)}</option>`).join('');
 }
-const stripDepartmentProgress=department=>{
-  const {progress,...content}=department;
-  return content
+const departmentResourceTypes=['Guide','Document','Tutorial','Video','Image','Template','Scenario','Quiz'];
+const resourceFileAccept='.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.gif,.mp4,.webm,.mov';
+const resourceFileMaxBytes=50*1024*1024,resourceTotalMaxBytes=100*1024*1024,resourceMaxFiles=15;
+const resourceFileMimeTypes={
+  pdf:'application/pdf',doc:'application/msword',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls:'application/vnd.ms-excel',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt:'application/vnd.ms-powerpoint',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',
+  mp4:'video/mp4',webm:'video/webm',mov:'video/quicktime'
 };
-const departmentResourceTypes=['Guide','Tutorial','Scenario','Video','Template','Quiz'];
-const departmentResourceStages=['Welcome','The environment','Core responsibilities','Standard operating procedures','Practical training','Knowledge check'];
-function departmentResourceRow(resource={},index=1){
-  const typeOptions=[...new Set([...departmentResourceTypes,resource.type||'Guide'])];
-  const stageOptions=[...new Set([...departmentResourceStages,resource.stage||'Welcome'])];
-  return `<fieldset class="admin-resource-row" data-resource-row>
-    <legend>Resource ${index}</legend>
-    <div class="admin-resource-fields">
-      <label>Title<input data-resource-title required maxlength="160" value="${esc(resource.title||'')}" placeholder="e.g. Network troubleshooting basics"><small>Name shown to department members.</small></label>
-      <label>Type<select data-resource-type>${typeOptions.map(type=>`<option value="${esc(type)}" ${type===(resource.type||'Guide')?'selected':''}>${esc(type)}</option>`).join('')}</select><small>Choose the format of this resource.</small></label>
-      <label>Estimated time<input data-resource-duration required maxlength="40" value="${esc(resource.duration||'10 min')}" placeholder="e.g. 15 min"><small>How long it usually takes.</small></label>
-      <label>Learning path section<select data-resource-stage>${stageOptions.map(stage=>`<option value="${esc(stage)}" ${stage===(resource.stage||'Welcome')?'selected':''}>${esc(stage)}</option>`).join('')}</select><small>Where members will find it in the path.</small></label>
-      <button class="admin-resource-remove" type="button" data-remove-department-resource>Remove resource</button>
-    </div>
-  </fieldset>`;
-}
 const savedDepartmentConfig=load('ens_department_config',null);
-if(Array.isArray(savedDepartmentConfig)&&savedDepartmentConfig.length===4)departments=savedDepartmentConfig.map(stripDepartmentProgress);
-const onboardingStages=[
-  {name:'Welcome',detail:'Department overview and team structure',icon:'01'},
-  {name:'The environment',detail:'Systems, tools and technologies',icon:'02'},
-  {name:'Core responsibilities',detail:'What the team handles every day',icon:'03'},
-  {name:'Standard operating procedures',detail:'Step-by-step processes and workflows',icon:'04'},
-  {name:'Practical training',detail:'Tutorials and simulated scenarios',icon:'05'},
-  {name:'Knowledge check',detail:'Short quiz confirms understanding',icon:'06'},
-  {name:'Wrap-up',detail:'Review what you learned and plan next steps',icon:'07'}
-];
+if(Array.isArray(savedDepartmentConfig))departments=mergeDepartmentConfig(savedDepartmentConfig);
 let activeDepartment=load('ens_department','IT Service Delivery');
-if(!departments.some(department=>department.name===activeDepartment))activeDepartment='IT Service Delivery';
+function ensureActiveDepartment(){
+  if(!departments.some(department=>department.name===activeDepartment))activeDepartment=departments.find(department=>department.name==='IT Service Delivery')?.name||departments[0]?.name||'';
+}
+ensureActiveDepartment();
+managedDepartmentName=activeDepartment;
 let personalGuides=load('ens_personal_guides',[
   {id:'personal-1',title:'Preparing a laptop for a new employee',status:'Draft',department:'Assets',updated:'Today',steps:4,folder:'Device handovers'},
   {id:'personal-2',title:'Troubleshooting a dropped VPN connection',status:'Draft',department:'IT Service Delivery',updated:'Yesterday',steps:6,folder:'Service Desk reference'}
 ]);
-function routeState(){return {page,filter,query,currentId:current?String(current.id):null}}
+let currentLearningStageId='';
+function routeState(){return {page,filter,query,currentId:current?String(current.id):null,learningStageId:currentLearningStageId}}
 function navigateTo(nextPage,{nextFilter='All',nextQuery=query}={}){
   if(page!==nextPage||current)navigationHistory.push(routeState());
   page=nextPage;filter=nextFilter;query=nextQuery;current=null;stepsDone=new Set();render();
 }
 function navigateBack(){
   const previous=navigationHistory.pop();
-  if(previous){page=previous.page;filter=previous.filter;query=previous.query;current=previous.currentId?active().find(a=>String(a.id)===previous.currentId)||null:null}
-  else{page='Home';filter='All';query='';current=null}
+  if(previous){page=previous.page;filter=previous.filter;query=previous.query;current=previous.currentId?active().find(a=>String(a.id)===previous.currentId)||null:null;currentLearningStageId=previous.learningStageId||''}
+  else{page='Home';filter='All';query='';current=null;currentLearningStageId=''}
   stepsDone=new Set();render();
 }
 const motionLevels=['Off','Reduced','Full'],savedMotionLevel=load('ens_motion_level',2);
@@ -177,6 +262,13 @@ function applyMotionPreference(){document.body.classList.toggle('motion-off',mot
 applyMotionPreference();
 function applyCompactGuidesPreference(){const preferences=load('ens_preferences',{digest:true,compact:false});document.body.classList.toggle('compact-guides',Boolean(preferences.compact))}
 function applyDarkModePreference(){const preferences=load('ens_preferences',{digest:true,compact:false,darkMode:false});document.body.classList.toggle('dark-mode',preferences.darkMode===true)}
+let darkModeTransitionTimer=0;
+function animateDarkModePreference(){
+  document.body.classList.add('theme-transition');
+  applyDarkModePreference();
+  clearTimeout(darkModeTransitionTimer);
+  darkModeTransitionTimer=setTimeout(()=>document.body.classList.remove('theme-transition'),450)
+}
 applyDarkModePreference();
 document.addEventListener('input',e=>{const input=e.target;if(!input.matches('[data-motion-level]'))return;const level=input.valueAsNumber;if(!Number.isInteger(level)||level<0||level>2)throw new RangeError('Invalid animation level');motionLevel=level;localStorage.setItem('ens_motion_level',JSON.stringify(level));applyMotionPreference();input.setAttribute('aria-valuetext',motionLevels[level]);input.parentElement.querySelector('[data-motion-value]').value=motionLevels[level]});
 const oldProduct=new RegExp(['N','E','X','U','S'].join(''),'gi');
@@ -211,6 +303,73 @@ async function databaseRequest(path,{method='GET',body}={}){
   if(!response.ok)throw new Error(result.error||`ENSight API request failed (${response.status})`);
   return result
 }
+function resourceFileDatabase(){
+  return new Promise((resolve,reject)=>{
+    const request=indexedDB.open('ensight-resource-files',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('files',{keyPath:'id'});
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(request.error||new Error('Could not open browser file storage'));
+  })
+}
+async function localResourceFileRequest(mode,callback){
+  const db=await resourceFileDatabase();
+  return new Promise((resolve,reject)=>{
+    const transaction=db.transaction('files',mode),store=transaction.objectStore('files');
+    let result;
+    try{result=callback(store)}catch(error){db.close();reject(error);return}
+    transaction.oncomplete=()=>{db.close();resolve(result?.result)};
+    transaction.onerror=()=>{db.close();reject(transaction.error||new Error('Could not access browser file storage'))};
+    transaction.onabort=()=>{db.close();reject(transaction.error||new Error('Browser file storage request was cancelled'))};
+  })
+}
+async function uploadResourceFile(file){
+  const extension=file.name.split('.').pop().toLowerCase(),expectedType=resourceFileMimeTypes[extension];
+  if(!expectedType)throw new Error(`${file.name}: choose a PDF, Office document, image, or video file`);
+  if(file.size<=0||file.size>resourceFileMaxBytes)throw new Error(`${file.name}: files must be between 1 byte and 50 MB`);
+  if(file.type&&file.type!=='application/octet-stream'&&file.type!==expectedType)throw new Error(`${file.name}: the file type does not match its extension`);
+  const id=`resource-file-${crypto.randomUUID()}`,metadata={id,name:file.name,type:expectedType,size:file.size};
+  if(LOCAL_DEMO_MODE){
+    await localResourceFileRequest('readwrite',store=>store.put({...metadata,blob:file}));
+    return metadata
+  }
+  const response=await fetch(`/api/resource-files?name=${encodeURIComponent(file.name)}`,{
+    method:'POST',headers:{'Content-Type':file.type||expectedType},body:file
+  });
+  const text=await response.text();
+  let result;
+  try{result=text?JSON.parse(text):{}}catch{throw new Error('The ENSight API returned an invalid file-upload response')}
+  if(!response.ok)throw new Error(result.error||`File upload failed (${response.status})`);
+  return result.file
+}
+async function loadResourceFile(file){
+  if(LOCAL_DEMO_MODE){
+    const stored=await localResourceFileRequest('readonly',store=>store.get(file.id));
+    if(!stored?.blob)throw new Error(`Could not find ${file.name} in browser file storage`);
+    return URL.createObjectURL(stored.blob)
+  }
+  const response=await fetch(`/api/resource-files/${encodeURIComponent(file.id)}`);
+  if(!response.ok){
+    const text=await response.text();
+    let result={};
+    try{result=text?JSON.parse(text):{}}catch{}
+    throw new Error(result.error||`Could not open ${file.name} (${response.status})`)
+  }
+  return URL.createObjectURL(await response.blob())
+}
+async function deleteResourceFile(fileId){
+  if(LOCAL_DEMO_MODE){await localResourceFileRequest('readwrite',store=>store.delete(fileId));return}
+  const response=await fetch(`/api/resource-files/${encodeURIComponent(fileId)}`,{method:'DELETE'});
+  if(!response.ok){
+    const text=await response.text();
+    let result={};
+    try{result=text?JSON.parse(text):{}}catch{}
+    throw new Error(result.error||`Could not remove a resource attachment (${response.status})`)
+  }
+}
+function clearResourceObjectUrls(){
+  for(const url of resourceObjectUrls)URL.revokeObjectURL(url);
+  resourceObjectUrls=[]
+}
 function setAuthenticatedUser(user){
   role=user.role;username=user.username;
   loadSavedGuideIds();
@@ -222,7 +381,10 @@ function setAuthenticatedUser(user){
 function applyDatabaseState(state){
   if(!Array.isArray(state.categories)||!Array.isArray(state.articles)||!Array.isArray(state.requests)||!state.usage||!state.feedback||!state.analytics)throw new Error('The PostgreSQL service returned incomplete app data');
   categories=state.categories;articles=normalizeArticles(state.articles);usage=state.usage;requests=state.requests;feedback=state.feedback;analyticsData=state.analytics;
-  if(state.departmentConfig&&Array.isArray(state.departmentConfig)){departments=state.departmentConfig.map(stripDepartmentProgress)}
+  if(state.departmentConfig&&typeof state.departmentConfig==='object'){
+    departments=mergeDepartmentConfig(state.departmentConfig);
+    ensureActiveDepartment();
+  }
   syncWeeklyDigestGuides()
 }
 function localDemoAnalytics(){
@@ -250,16 +412,20 @@ function localDemoAnalytics(){
   }
 }
 function saveLocalDemoState(){
-  const state={categories,articles,usage,requests,feedback,departmentConfig:departments};
+  const departmentConfig=departmentConfigState();
+  const state={categories,articles,usage,requests,feedback,departmentConfig};
   localStorage.setItem(LOCAL_DEMO_STATE_KEY,JSON.stringify(state));
-  localStorage.setItem('ens_department_config',JSON.stringify(departments));
+  localStorage.setItem('ens_department_config',JSON.stringify(departmentConfig));
   analyticsData=localDemoAnalytics()
 }
 function initializeLocalDemo(){
   const saved=load(LOCAL_DEMO_STATE_KEY,null);
   if(saved&&Array.isArray(saved.categories)&&Array.isArray(saved.articles)&&Array.isArray(saved.requests)){
     categories=saved.categories;articles=normalizeArticles(saved.articles);usage=saved.usage||{};requests=saved.requests;feedback=saved.feedback||{};
-    if(Array.isArray(saved.departmentConfig))departments=saved.departmentConfig.map(stripDepartmentProgress)
+    if(saved.departmentConfig&&typeof saved.departmentConfig==='object'){
+      departments=mergeDepartmentConfig(saved.departmentConfig);
+      ensureActiveDepartment();
+    }
   }else{
     const legacy=legacyDatabaseState();
     categories=legacy.categories.length?legacy.categories:[...defaultCategories];
@@ -279,7 +445,7 @@ function initializeLocalDemo(){
 }
 async function saveDatabaseState(){
   if(LOCAL_DEMO_MODE){saveLocalDemoState();return}
-  const body=role==='admin'?{categories,articles,requests,feedback,departmentConfig:departments}:{requests,feedback};
+  const body=role==='admin'?{categories,articles,requests,feedback,departmentConfig:departmentConfigState()}:{requests,feedback};
   const state=await databaseRequest('/api/state',{method:'PUT',body});
   applyDatabaseState(state)
 }
@@ -299,6 +465,32 @@ function reportDatabaseError(error){
 async function persistDatabaseChanges(rollback){
   try{await saveDatabaseState();return true}
   catch(error){rollback();reportDatabaseError(error);return false}
+}
+async function persistDepartmentUpdate(name,update){
+  const department=departments.find(item=>item.name===name);
+  if(!department){toast('Department not found');return false}
+  const previousDepartments=departments;
+  departments=departments.map(item=>item.name===name?update(item):item);
+  const restore=()=>{
+    departments=previousDepartments;
+    try{localStorage.setItem('ens_department_config',JSON.stringify(departmentConfigState()))}
+    catch(error){console.error('[ENSight] Could not restore department settings in browser storage',error)}
+  };
+  try{localStorage.setItem('ens_department_config',JSON.stringify(departmentConfigState()))}
+  catch(error){departments=previousDepartments;reportDatabaseError(error);return false}
+  return persistDatabaseChanges(restore)
+}
+async function moveLearningPage(name,stageId,targetIndex,{restoreFocus=false}={}){
+  if(role!=='admin'){toast('Administrator access is required');return false}
+  const department=departments.find(item=>item.name===name),stages=normalizeLearningPathStages(department?.learningStages);
+  const currentIndex=stages.findIndex(stage=>stage.id===stageId);
+  if(currentIndex<0||targetIndex<0||targetIndex>=stages.length||currentIndex===targetIndex)return false;
+  const [stage]=stages.splice(currentIndex,1);
+  stages.splice(targetIndex,0,stage);
+  if(!await persistDepartmentUpdate(name,item=>({...item,learningStages:stages})))return false;
+  render();
+  if(restoreFocus)[...document.querySelectorAll('[data-learning-page-handle]')].find(handle=>handle.dataset.learningPageHandle===stageId)?.focus();
+  return true
 }
 function legacyDatabaseState(){
   const legacyArticles=load('enshub_articles',[]);
@@ -494,7 +686,8 @@ const departmentRecommendationConfig={
   Infrastructure:{ids:[11,2,5,13,9,12],categories:['Connectivity','Hardware','Security']},
   Assets:{ids:[5,6,13,7,3,12],categories:['Hardware','Printing','Software','Account access']},
   'IT Service Delivery':{ids:[1,4,9,14,2,15],categories:['Microsoft 365','Connectivity','Account access','Hardware']},
-  Applications:{ids:[15,7,10,1,4,8],categories:['Software','Microsoft 365','Security']}
+  Applications:{ids:[15,7,10,1,4,8],categories:['Software','Microsoft 365','Security']},
+  'Training/ Testing department':{ids:[],categories:[]}
 };
 function departmentRecommendations(limit=3){
   const department=departmentData(),config=departmentRecommendationConfig[department.name]||departmentRecommendationConfig['IT Service Delivery'];
@@ -521,15 +714,37 @@ function home(){
   const department=departmentData();
   const recommendations=departmentRecommendations();
   const departmentControl=LOCAL_DEMO_MODE&&role!=='admin'?`<span class="department-switch assigned-department">${esc(department.name)} <small>Assigned department</small></span>`:`<button class="department-switch" data-action="department-switcher">${esc(department.name)} <span>⌄</span></button>`;
-  return `<section class="dashboard-welcome"><div><div class="eyebrow">${esc(department.name.toUpperCase())} · PERSONAL WORKSPACE</div><h1>Hi, ${esc(username.split(' ')[0]||'Junior')}<span>.</span></h1><p>Pick up where you left off, look up an approved guide, or save your own notes.</p></div>${departmentControl}</section><section class="hero"><div class="hero-slides" aria-hidden="true"><div class="hero-slide"></div><div class="hero-slide"></div><div class="hero-slide"></div></div><div class="hero-copy"><div class="eyebrow">YOUR ${esc(department.name.toUpperCase())} SPACE</div><h2>Find a guide.<br><em>Follow the steps.</em></h2><p>${esc(department.focus)}</p><div class="hero-search"><span>⌕</span><input id="hero-search" value="${esc(query)}" placeholder="Search ${esc(department.name)} guides…"><button data-action="search">Search →</button></div><div class="try-links">QUICK LINKS <button data-page="LearningPath">Learning path</button><button data-page="Workspace">My workspace</button><button data-page="Articles">Knowledge hub</button></div></div><div class="hero-aside"><div class="hero-callout"><span class="callout-icon">${department.icon}</span><div class="eyebrow">LEARNING PATH</div><h3>Pick a topic</h3><p>Browse the ${esc(department.name)} resources in any order. This demo doesn’t track completion.</p><button class="text-action" data-page="LearningPath">View learning path →</button></div></div></section><div class="section-head"><div><div class="eyebrow">MY DEPARTMENT</div><h2>Recommended for ${esc(department.name)}</h2></div><button class="text-action" data-page="Department">Open department →</button></div><div class="cards">${recommendations.map(item=>card(item.article,item.reason)).join('')}</div><div class="content-columns"><section><div class="section-head"><div><div class="eyebrow">DEPARTMENT PAGES</div><h2>Department pages</h2></div></div><div class="department-page-grid">${department.pages.slice(0,4).map((name,index)=>`<button class="department-page-card" data-page="Department"><span>0${index+1}</span><b>${esc(name)}</b><small>${index===0?'Overview & team context':'Approved procedures and reference'}</small></button>`).join('')}</div></section><aside class="side-stack"><section class="panel announcement"><div class="eyebrow">MY LEARNING WORKSPACE</div><h3>Keep your own work notes.</h3><p>Save a published guide, draft your own steps, and group notes into folders.</p><button class="text-action" data-page="Workspace">Open workspace →</button></section><section class="panel quick-request"><div class="eyebrow">QUICK HELP</div><h3>Looking for a guide?</h3><p>Search the Knowledge Hub for approved guides and team procedures.</p><button class="btn" data-page="Articles">Search guides →</button></section></aside></div>`;
+  const stages=normalizeLearningPathStages(department.learningStages).slice(0,4);
+  return `<section class="dashboard-welcome"><div><div class="eyebrow">${esc(department.name.toUpperCase())} · PERSONAL WORKSPACE</div><h1>Hi, ${esc(username.split(' ')[0]||'Junior')}<span>.</span></h1><p>Pick up where you left off, look up an approved guide, or save your own notes.</p></div>${departmentControl}</section><section class="hero"><div class="hero-slides" aria-hidden="true"><div class="hero-slide"></div><div class="hero-slide"></div><div class="hero-slide"></div></div><div class="hero-copy"><div class="eyebrow">YOUR ${esc(department.name.toUpperCase())} SPACE</div><h2>Find a guide.<br><em>Follow the steps.</em></h2><p>${esc(department.focus)}</p><div class="hero-search"><span>⌕</span><input id="hero-search" value="${esc(query)}" placeholder="Search ${esc(department.name)} guides…"><button data-action="search">Search →</button></div><div class="try-links">QUICK LINKS <button data-page="LearningPath">Learning path</button><button data-page="Workspace">My workspace</button><button data-page="Articles">Knowledge hub</button></div></div><div class="hero-aside"><div class="hero-callout"><span class="callout-icon">${department.icon}</span><div class="eyebrow">LEARNING PATH</div><h3>Pick a topic</h3><p>Browse the ${esc(department.name)} resources in any order. This demo doesn’t track completion.</p><button class="text-action" data-page="LearningPath">View learning path →</button></div></div></section><div class="section-head"><div><div class="eyebrow">MY DEPARTMENT</div><h2>Recommended for ${esc(department.name)}</h2></div><button class="text-action" data-page="Department">Open department →</button></div><div class="cards">${recommendations.map(item=>card(item.article,item.reason)).join('')}</div><div class="content-columns"><section><div class="section-head"><div><div class="eyebrow">LEARNING PATH PAGES</div><h2>Department learning pages</h2></div><button class="text-action" data-page="LearningPath">View all →</button></div><div class="department-page-grid">${stages.map((stage,index)=>`<button class="department-page-card" data-action="open-stage" data-stage-id="${esc(stage.id)}"><span>${String(index+1).padStart(2,'0')}</span><b>${esc(stage.name)}</b><small>${esc(stage.detail||'Open this learning page')}</small></button>`).join('')||'<p class="empty">No learning pages have been added yet.</p>'}</div></section><aside class="side-stack"><section class="panel announcement"><div class="eyebrow">MY LEARNING WORKSPACE</div><h3>Keep your own work notes.</h3><p>Save a published guide, draft your own steps, and group notes into folders.</p><button class="text-action" data-page="Workspace">Open workspace →</button></section><section class="panel quick-request"><div class="eyebrow">QUICK HELP</div><h3>Looking for a guide?</h3><p>Search the Knowledge Hub for approved guides and team procedures.</p><button class="btn" data-page="Articles">Search guides →</button></section></aside></div>`;
 }
 function departmentPage(){
   const department=departmentData();
-  return `<div class="page-title"><div class="eyebrow">DEPARTMENT SPACE</div><h1>${esc(department.name)}</h1><p>${esc(department.focus)}</p></div><section class="department-space"><div class="department-space-main"><div class="eyebrow">START HERE</div><h2>Getting Started</h2><p>${esc(department.overview)}</p><button class="btn" data-page="LearningPath">Open the learning path →</button></div><aside class="department-learning-note"><span>LEARNING PATH</span><b>Pick a topic</b><small>Completion isn’t tracked in this demo.</small></aside></section><div class="department-info-grid"><section class="department-info-panel"><div class="eyebrow">CORE RESPONSIBILITIES</div><h2>What this team handles</h2><ul>${department.responsibilities.map(item=>`<li>${esc(item)}</li>`).join('')}</ul></section><section class="department-info-panel"><div class="eyebrow">THE ENVIRONMENT</div><h2>Tools and systems</h2><ul>${department.environment.map(item=>`<li>${esc(item)}</li>`).join('')}</ul></section></div><div class="section-head"><div><div class="eyebrow">LEARNING RESOURCES</div><h2>Learning resources</h2></div><button class="text-action" data-page="LearningPath">View learning path →</button></div><div class="learning-resource-grid">${(department.resources||[]).map(resource=>`<article class="learning-resource-card"><div class="resource-type">${esc(resource.type)}</div><h3>${esc(resource.title)}</h3><p>${esc(resource.stage)} · ${esc(resource.duration)}</p><button class="text-action" data-action="open-resource" data-resource-id="${esc(resource.id)}">Open resource →</button></article>`).join('')}</div><div class="section-head"><div><div class="eyebrow">DEPARTMENT PAGES</div><h2>Pages in this space</h2></div><button class="text-action" data-page="Articles">Browse guides →</button></div><div class="department-page-grid department-large">${department.pages.map((name,index)=>`<button class="department-page-card" data-page="${index===0?'LearningPath':'Articles'}"><span>0${index+1}</span><b>${esc(name)}</b><small>${index===0?'Welcome and department overview':'Approved guides, SOPs and training resources'}</small></button>`).join('')}</div>`;
+  const resources=department.resources||[];
+  const stages=normalizeLearningPathStages(department.learningStages);
+  return `<div class="page-title"><div class="eyebrow">DEPARTMENT SPACE</div><h1>${esc(department.name)}</h1><p>${esc(department.focus)}</p></div><section class="department-space"><div class="department-space-main"><div class="eyebrow">START HERE</div><h2>${esc(department.name)} learning pages</h2><p>${esc(department.overview)}</p><button class="btn" data-page="LearningPath">Browse learning pages →</button></div><aside class="department-learning-note"><span>LEARNING PATH</span><b>${stages.length} pages</b><small>Open a page to read its content.</small></aside></section><div class="department-info-grid"><section class="department-info-panel"><div class="eyebrow">CORE RESPONSIBILITIES</div><h2>What this team handles</h2><ul>${department.responsibilities.map(item=>`<li>${esc(item)}</li>`).join('')}</ul></section><section class="department-info-panel"><div class="eyebrow">THE ENVIRONMENT</div><h2>Tools and systems</h2><ul>${department.environment.map(item=>`<li>${esc(item)}</li>`).join('')}</ul></section></div><div class="section-head"><div><div class="eyebrow">DEPARTMENT RESOURCES</div><h2>Resources for ${esc(department.name)}</h2></div><button class="text-action" data-page="Resources">Browse all ${resources.length} resources →</button></div><div class="department-resource-grid">${resources.slice(0,4).map(resource=>resourceCardMarkup(resource)).join('')||'<div class="empty">No department resources have been added yet.</div>'}</div><div class="section-head"><div><div class="eyebrow">LEARNING PAGES</div><h2>Pages in this space</h2></div><button class="text-action" data-page="LearningPath">View learning path →</button></div><div class="department-page-grid department-large">${stages.map((stage,index)=>`<button class="department-page-card" data-action="open-stage" data-stage-id="${esc(stage.id)}"><span>${String(index+1).padStart(2,'0')}</span><b>${esc(stage.name)}</b><small>${esc(stage.detail||'Read this learning page')}</small></button>`).join('')||'<div class="empty">No learning pages have been added yet.</div>'}</div>`;
+}
+function learningContentMarkup(content){
+  const text=String(content||'').trim();
+  if(!text)return '';
+  return text.split(/\n\s*\n/).map(block=>{
+    const lines=block.split('\n'),heading=/^(#{1,3})\s+(.+)$/.exec(lines[0]);
+    if(lines.length===1&&heading){const level=heading[1].length;return `<h${level}>${esc(heading[2])}</h${level}>`}
+    if(lines.every(line=>/^\s*[-*]\s+/.test(line)))return `<ul>${lines.map(line=>`<li>${esc(line.replace(/^\s*[-*]\s+/,''))}</li>`).join('')}</ul>`;
+    return `<p>${lines.map(line=>esc(line)).join('<br>')}</p>`
+  }).join('')
 }
 function learningPathPage(){
   const department=departmentData();
-  return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PATH</div><h1>Learn how the <em>team works.</em></h1><p>Browse the topics in any order. This demo doesn’t track completion.</p></div><section class="learning-summary"><div><span>LEARNING PATH</span><b>Pick a topic below</b></div><button class="btn" data-action="continue-learning">View learning resources →</button></section><div class="learning-stages">${onboardingStages.map((stage,index)=>`<article class="learning-stage"><span class="stage-number">${stage.icon}</span><div><span class="stage-state">Available</span><h3>${esc(stage.name)}</h3><p>${esc(stage.detail)}</p></div><button class="text-action" data-action="open-stage" data-stage="${index}">Open →</button></article>`).join('')}</div><div class="section-head learning-resources-heading"><div><div class="eyebrow">DEPARTMENT LEARNING RESOURCES</div><h2>Guides, tutorials and practice</h2></div></div><div class="learning-resource-grid">${(department.resources||[]).map(resource=>`<article class="learning-resource-card"><div class="resource-type">${esc(resource.type)}</div><h3>${esc(resource.title)}</h3><p>${esc(resource.stage)} · ${esc(resource.duration)}</p><button class="text-action" data-action="open-resource" data-resource-id="${esc(resource.id)}">Open resource →</button></article>`).join('')}</div>`;
+  const stages=normalizeLearningPathStages(department.learningStages);
+  return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PATH</div><h1>Learn how the <em>team works.</em></h1><p>Open a page to read its content. Topics can be explored in any order.</p></div><section class="learning-summary"><div><span>LEARNING PATH</span><b>${stages.length?'Choose a page below':'No pages added yet'}</b></div><button class="btn" data-page="Resources">View learning resources →</button></section><div class="learning-stages">${stages.map((stage,index)=>`<article class="learning-stage"><span class="stage-number">${String(index+1).padStart(2,'0')}</span><div><span class="stage-state">${stage.content.trim()?'Page content':'Content needed'}</span><h3>${esc(stage.name)}</h3><p>${esc(stage.detail)}</p></div><button class="text-action" data-action="open-stage" data-stage-id="${esc(stage.id)}">Open page →</button></article>`).join('')||'<p class="empty">No learning pages have been added for this department yet.</p>'}</div><div class="section-head learning-resources-heading"><div><div class="eyebrow">DEPARTMENT LEARNING RESOURCES</div><h2>Guides, tutorials and practice</h2></div><button class="text-action" data-page="Resources">Browse all resources →</button></div><div class="department-resource-grid">${(department.resources||[]).map(resource=>resourceCardMarkup(resource)).join('')||'<div class="empty">No learning resources have been added to this department yet.</div>'}</div>`;
+}
+function learningStagePage(){
+  const department=departmentData(),stages=normalizeLearningPathStages(department.learningStages);
+  const stage=stages.find(item=>item.id===currentLearningStageId);
+  if(!stage)return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PAGE</div><h1>Page not found</h1><p>This learning page may have been removed.</p><button class="btn" data-page="LearningPath">Back to learning pages</button></div>`;
+  const index=stages.findIndex(item=>item.id===stage.id);
+  const resources=(department.resources||[]).filter(resource=>resource.stage===stage.name);
+  return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PAGE ${index+1} OF ${stages.length}</div><h1>${esc(stage.name)}</h1>${stage.detail?`<p>${esc(stage.detail)}</p>`:''}</div><article class="learning-page-body">${learningContentMarkup(stage.content)||'<p class="empty">This page does not have any content yet.</p>'}</article><section class="learning-page-resources"><div class="section-head"><div><div class="eyebrow">PAGE RESOURCES</div><h2>Resources for ${esc(stage.name)}</h2></div><button class="text-action" data-page="Resources">Browse all resources →</button></div><div class="department-resource-grid">${resources.map(resource=>resourceCardMarkup(resource)).join('')||'<p class="empty">No resources are assigned to this page yet.</p>'}</div></section><div class="learning-page-actions"><button class="btn outline" data-page="LearningPath">Back to learning path</button>${role==='admin'?`<button class="btn" data-action="edit-learning-page" data-stage-id="${esc(stage.id)}">Edit this page</button>`:''}</div>`;
 }
 function workspacePage(){
   const savedGuides=savedArticles();
@@ -547,13 +762,70 @@ function articleList(){
   });
   return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · KNOWLEDGE HUB · GUIDES</div><h1>Browse ${esc(department.name)} <em>guides.</em></h1><p>Search approved procedures and how-to guides for this department.</p></div><div class="toolbar"><label class="search-box">⌕ <input id="library-search" value="${esc(query)}" placeholder="Search ${esc(department.name)} guides, systems or keywords"><div class="search-suggestions" id="library-search-suggestions" role="listbox"></div></label><span>${list.length} of ${departmentList.length} guides</span></div><div class="filters"><button class="filter ${filter==='All'?'selected':''}" data-category="All">All ${esc(department.name)} guides</button>${departmentCategories.map(category=>`<button class="filter ${filter===category?'selected':''}" data-category="${esc(category)}">${esc(category)} <span>${departmentList.filter(article=>article.category===category).length}</span></button>`).join('')}</div><div class="cards">${list.length?list.map(article=>card(article,`${esc(department.name)} · ${actualUses(article).toLocaleString()} uses`)).join(''):'<div class="empty">No guides match this department and search. Try another keyword or clear the category.</div>'}</div>`;
 }
+function resourceCardMarkup(resource,{adminMode=false}={}){
+  const files=resourceFilesOf(resource);
+  return `<article class="department-resource-card">
+    <div class="department-resource-card-top"><span class="resource-type">${esc(resource.type||'Guide')}</span><span>${files.length?`${files.length} attachment${files.length===1?'':'s'}`:resource.externalUrl?'Linked resource':'Text resource'}</span></div>
+    <h3>${esc(resource.title)}</h3>
+    <p>${esc(resource.description||'Open this department resource to view its content.')}</p>
+    <div class="department-resource-meta"><span>${esc(resource.stage||'Department resources')}</span><span>${esc(resource.duration||'')}</span></div>
+    ${files.length?`<ul class="resource-file-list">${files.slice(0,3).map(file=>`<li>${esc(file.name)}</li>`).join('')}${files.length>3?`<li>and ${files.length-3} more</li>`:''}</ul>`:''}
+    <div class="department-resource-actions">${adminMode?`<button class="text-action" type="button" data-action="open-resource" data-resource-id="${esc(resource.id)}">Preview</button><button class="text-action" type="button" data-action="edit-department-resource" data-resource-id="${esc(resource.id)}">Edit</button><button class="text-action resource-delete-action" type="button" data-action="delete-department-resource" data-resource-id="${esc(resource.id)}">Delete</button>`:`<button class="text-action" type="button" data-action="open-resource" data-resource-id="${esc(resource.id)}">Open resource →</button>`}</div>
+  </article>`;
+}
+function resourceFilesOf(resource){
+  return Array.isArray(resource?.files)?resource.files:[];
+}
 function knowledgeHubPage(){
-  const department=departmentData();
-  const departmentList=departmentArticles();
+  const department=departmentData(),departmentList=departmentArticles();
   const categoryCount=new Set(departmentList.map(article=>article.category)).size;
+  const resources=department.resources||[],recommendedGuides=departmentRecommendations(3);
+  return `<div class="page-title hub-heading"><div class="eyebrow">${esc(department.name.toUpperCase())} · KNOWLEDGE HUB</div><h1>Your department <em>knowledge hub.</em></h1><p>Find practical guides, browse learning paths, and explore approved knowledge for ${esc(department.name)}.</p></div>
+    <section class="hub-search-panel"><div><div class="eyebrow">SEARCH THE KNOWLEDGE HUB</div><h2>What do you need to know?</h2><p>Search guides, systems, and procedures in your department.</p></div><div class="hub-search-row"><label class="search-box">⌕ <input id="hub-search" aria-label="Search guides, systems, and procedures" value="${esc(query)}" placeholder="Try a topic or system name"></label><button class="btn" type="button" data-action="hub-search">Search guides →</button></div></section>
+    <section class="hub-section"><div class="section-head"><div><div class="eyebrow">EXPLORE</div><h2>Choose where to start</h2></div></div><div class="hub-entry-grid">
+      <button class="hub-entry-card" data-page="LearningPath"><span class="hub-entry-icon">◎</span><span class="eyebrow">LEARNING PATHS</span><strong class="hub-entry-title">Build knowledge step by step</strong><span class="hub-entry-detail">${normalizeLearningPathStages(department.learningStages).length} topics · ${resources.length} department resources</span><span class="hub-entry-action">Explore learning paths →</span></button>
+      <button class="hub-entry-card" data-page="Resources"><span class="hub-entry-icon">▤</span><span class="eyebrow">DEPARTMENT RESOURCES</span><strong class="hub-entry-title">Browse documents, images and videos</strong><span class="hub-entry-detail">${resources.length} resources for ${esc(department.name)}</span><span class="hub-entry-action">Open resource library →</span></button>
+      <button class="hub-entry-card" data-page="Articles"><span class="hub-entry-icon">⌕</span><span class="eyebrow">APPROVED GUIDES</span><strong class="hub-entry-title">Find a practical answer</strong><span class="hub-entry-detail">${departmentList.length} guides with clear steps and procedures</span><span class="hub-entry-action">Browse all guides →</span></button>
+      <button class="hub-entry-card" data-page="Categories"><span class="hub-entry-icon">▦</span><span class="eyebrow">CATEGORIES</span><strong class="hub-entry-title">Explore by topic</strong><span class="hub-entry-detail">${categoryCount} ${categoryCount===1?'category':'categories'} used across department guides</span><span class="hub-entry-action">Browse categories →</span></button>
+      <button class="hub-entry-card" data-page="Assistant"><span class="hub-entry-icon">✳</span><span class="eyebrow">REFERENCE ASSISTANT</span><strong class="hub-entry-title">Not sure what to search?</strong><span class="hub-entry-detail">Describe an issue to find relevant approved guides.</span><span class="hub-entry-action">Ask the assistant →</span></button>
+    </div></section>
+    <section class="hub-section hub-popular"><div class="section-head"><div><div class="eyebrow">RECOMMENDED FOR ${esc(department.name.toUpperCase())}</div><h2>Guides to start with</h2></div><button class="text-action" data-page="Articles">Browse all guides →</button></div><div class="cards">${recommendedGuides.length?recommendedGuides.map(item=>card(item.article,item.reason)).join(''):'<div class="empty">No published guides are available in this department yet.</div>'}</div></section>`;
+}
+function resourceLibraryPage(){
+  const department=departmentData(),resources=department.resources||[];
+  const types=[...new Set(resources.map(resource=>resource.type||'Guide'))];
+  const term=query.trim().toLocaleLowerCase();
+  const visible=resources.filter(resource=>(resourceTypeFilter==='All'||(resource.type||'Guide')===resourceTypeFilter)&&(!term||[resource.title,resource.description,resource.stage,...resourceFilesOf(resource).map(file=>file.name)].join(' ').toLocaleLowerCase().includes(term)));
+  return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · KNOWLEDGE HUB</div><h1>${esc(department.name)} <em>resources.</em></h1><p>Browse department guides, work documents, PDFs, images and videos in one place.</p></div>
+    <section class="resource-library-intro"><div><span class="eyebrow">DEPARTMENT RESOURCE LIBRARY</span><h2>${resources.length} ${resources.length===1?'resource':'resources'}</h2><p>Open a resource to read its description, view supported files or download the original document.</p></div><span class="resource-library-symbol" aria-hidden="true">${esc(department.icon)}</span></section>
+    <div class="toolbar resource-toolbar"><label class="search-box">⌕ <input id="resource-search" value="${esc(query)}" placeholder="Search resources and attachments" aria-label="Search department resources"></label><span>${visible.length} shown</span></div>
+    <div class="filters resource-filters"><button class="filter ${resourceTypeFilter==='All'?'selected':''}" data-resource-type-filter="All">All resources</button>${types.map(type=>`<button class="filter ${resourceTypeFilter===type?'selected':''}" data-resource-type-filter="${esc(type)}">${esc(type)}</button>`).join('')}</div>
+    <div class="department-resource-grid">${visible.length?visible.map(resource=>resourceCardMarkup(resource)).join(''):'<div class="empty">No resources match this search. Try another word or choose all resource types.</div>'}</div>`;
+}
+function departmentAdminPage(){
+  const department=departments.find(item=>item.name===managedDepartmentName)||departmentData();
+  managedDepartmentName=department.name;
   const resources=department.resources||[];
-  const recommendedGuides=departmentRecommendations(3);
-  return `<div class="page-title hub-heading"><div class="eyebrow">${esc(department.name.toUpperCase())} · KNOWLEDGE HUB</div><h1>Your department <em>knowledge hub.</em></h1><p>Find practical guides, browse learning paths, and explore approved knowledge for ${esc(department.name)}.</p></div><section class="hub-search-panel"><div><div class="eyebrow">SEARCH THE KNOWLEDGE HUB</div><h2>What do you need to know?</h2><p>Search guides, systems, and procedures in your department.</p></div><div class="hub-search-row"><label class="search-box">⌕ <input id="hub-search" aria-label="Search guides, systems, and procedures" value="${esc(query)}" placeholder="Try a topic or system name"></label><button class="btn" type="button" data-action="hub-search">Search guides →</button></div></section><section class="hub-section"><div class="section-head"><div><div class="eyebrow">EXPLORE</div><h2>Choose where to start</h2></div></div><div class="hub-entry-grid"><button class="hub-entry-card" data-page="LearningPath"><span class="hub-entry-icon">◎</span><span class="eyebrow">LEARNING PATHS</span><strong class="hub-entry-title">Build knowledge step by step</strong><span class="hub-entry-detail">${onboardingStages.length} topics · ${resources.length} department resources</span><span class="hub-entry-action">Explore learning paths →</span></button><button class="hub-entry-card" data-page="Articles"><span class="hub-entry-icon">⌕</span><span class="eyebrow">APPROVED GUIDES</span><strong class="hub-entry-title">Find a practical answer</strong><span class="hub-entry-detail">${departmentList.length} guides with clear steps and procedures</span><span class="hub-entry-action">Browse all guides →</span></button><button class="hub-entry-card" data-page="Categories"><span class="hub-entry-icon">▦</span><span class="eyebrow">CATEGORIES</span><strong class="hub-entry-title">Explore by topic</strong><span class="hub-entry-detail">${categoryCount} ${categoryCount===1?'category':'categories'} used across department guides</span><span class="hub-entry-action">Browse categories →</span></button><button class="hub-entry-card" data-page="Assistant"><span class="hub-entry-icon">✳</span><span class="eyebrow">REFERENCE ASSISTANT</span><strong class="hub-entry-title">Not sure what to search?</strong><span class="hub-entry-detail">Describe an issue to find relevant approved guides.</span><span class="hub-entry-action">Ask the assistant →</span></button></div></section><section class="hub-section hub-popular"><div class="section-head"><div><div class="eyebrow">RECOMMENDED FOR ${esc(department.name.toUpperCase())}</div><h2>Guides to start with</h2></div><button class="text-action" data-page="Articles">Browse all guides →</button></div><div class="cards">${recommendedGuides.length?recommendedGuides.map(item=>card(item.article,item.reason)).join(''):'<div class="empty">No published guides are available in this department yet.</div>'}</div></section>`;
+  const stages=normalizeLearningPathStages(department.learningStages);
+  const guideCount=active().filter(article=>departmentForArticle(article)===department.name).length;
+  const detailsPanel=`<div class="department-admin-content-grid">
+    <section class="department-admin-info-card"><span class="eyebrow">DEPARTMENT OVERVIEW</span><h2>${esc(department.focus||department.name)}</h2><p>${esc(department.overview||'Add a short department overview to help people understand this team.')}</p></section>
+    <section class="department-admin-info-card"><span class="eyebrow">RESPONSIBILITIES</span><ul>${(department.responsibilities||[]).map(item=>`<li>${esc(item)}</li>`).join('')||'<li>No responsibilities added yet.</li>'}</ul></section>
+    <section class="department-admin-info-card"><span class="eyebrow">TOOLS &amp; ENVIRONMENT</span><ul>${(department.environment||[]).map(item=>`<li>${esc(item)}</li>`).join('')||'<li>No tools or systems added yet.</li>'}</ul></section>
+  </div>`;
+  const learningPageAdmin=`<section class="learning-page-admin panel"><div class="panel-heading"><div><div class="eyebrow">LEARNING PATH PAGES</div><h2>${stages.length} ${stages.length===1?'page':'pages'}</h2></div><button class="btn" type="button" data-action="new-learning-page">＋ Add page</button></div><p class="page-intro">Drag a page by its handle to change its position. Keyboard users can focus a handle and press the up or down arrow key.</p><div class="learning-page-admin-list">${stages.map((stage,index)=>`<article class="learning-page-admin-row" data-stage-id="${esc(stage.id)}"><div class="learning-page-order"><button type="button" class="learning-page-drag-handle" data-learning-page-handle="${esc(stage.id)}" data-action="edit-learning-page" data-stage-id="${esc(stage.id)}" aria-label="Reorder ${esc(stage.name)}; use arrow keys to move; press Enter to edit" aria-keyshortcuts="ArrowUp ArrowDown" title="Drag to reorder · click to edit">⠿</button><span>${String(index+1).padStart(2,'0')}</span></div><div class="learning-page-admin-copy"><b>${esc(stage.name)}</b><span>${esc(stage.detail||'No summary')}</span><small>${stage.content.trim()?'Content added':'Content not added yet'}</small></div><div class="learning-page-admin-actions"><button class="btn outline" type="button" data-action="edit-learning-page" data-stage-id="${esc(stage.id)}">Edit</button><button class="btn outline" type="button" data-action="delete-learning-page" data-stage-id="${esc(stage.id)}">Delete</button></div></article>`).join('')||'<p class="empty">No learning pages yet. Add the first page to build this department’s learning path.</p>'}</div></section>`;
+  const resourcePanel=`<section class="department-admin-resources"><div class="panel-heading"><div><div class="eyebrow">RESOURCE LIBRARY</div><h2>${esc(department.name)} resources</h2></div><button class="btn" type="button" data-action="new-department-resource">＋ Add resource</button></div>
+    <p class="page-intro">Manage guides, work documents, PDFs, images, and videos for this department. PDFs, images, and videos preview in the Knowledge Hub; Office files can be downloaded.</p>
+    <div class="department-resource-grid">${resources.length?resources.map(resource=>resourceCardMarkup(resource,{adminMode:true})).join(''):'<div class="empty">No resources yet. Add the department’s first resource to make it available in the Knowledge Hub.</div>'}</div></section>`;
+  return `<div class="page-title"><div class="eyebrow">ADMINISTRATION · DEPARTMENT WORKSPACE</div><h1>${esc(department.name)}</h1><p>Manage this department’s information and resources together.</p></div>
+    <section class="department-admin-toolbar"><label>Department<select id="managed-department-select">${departments.map(item=>`<option value="${esc(item.name)}" ${item.name===department.name?'selected':''}>${esc(item.name)}</option>`).join('')}</select></label><div><span>${guideCount} ${guideCount===1?'guide':'guides'}</span><span>${resources.length} ${resources.length===1?'resource':'resources'}</span></div><button class="btn outline" type="button" data-action="edit-department-details">Edit department details</button></section>
+    <div class="department-admin-tabs" role="tablist" aria-label="Department workspace sections">
+      <button type="button" role="tab" id="department-details-tab" aria-selected="${departmentAdminTab==='details'}" aria-controls="department-admin-panel" class="${departmentAdminTab==='details'?'selected':''}" data-department-admin-tab="details">Department details</button>
+      <button type="button" role="tab" id="department-resources-tab" aria-selected="${departmentAdminTab==='resources'}" aria-controls="department-admin-panel" class="${departmentAdminTab==='resources'?'selected':''}" data-department-admin-tab="resources">Resources <span>${resources.length}</span></button>
+    </div>
+    <section id="department-admin-panel" class="department-admin-tab-panel" role="tabpanel" aria-labelledby="${departmentAdminTab==='details'?'department-details-tab':'department-resources-tab'}">
+      ${departmentAdminTab==='details'?`${detailsPanel}${learningPageAdmin}`:resourcePanel}
+    </section>`;
 }
 function categoriesPage(){
   const department=departmentData();
@@ -830,26 +1102,24 @@ function requestPage(){
 function admin(){
   const rows=articles.map(a=>`<div class="manage-row" data-admin-search="${esc(`${a.title} ${departmentForArticle(a)} ${a.category}`.toLowerCase())}"><div class="manage-title"><b>${esc(a.title)}${a.archived?' <em>Archived</em>':''}</b><small>${esc(departmentForArticle(a))} · ${esc(a.category)} · ${esc(a.updated||'Knowledge guide')}</small></div><button data-edit="${a.id}">Edit</button><button data-archive="${a.id}">${a.archived?'Restore':'Archive'}</button></div>`).join('');
   const categoryRows=categories.map(category=>`<button type="button" class="admin-category-item admin-category-button" data-edit-category="${esc(category)}"><div><b>${esc(category)}</b><small>${active().filter(a=>a.category===category).length} active guides</small></div><span>Edit →</span></button>`).join('');
-  const departmentRows=departments.map(department=>`<button type="button" class="admin-category-item admin-department-button" data-admin-department="${esc(department.name)}"><span class="admin-department-symbol" aria-hidden="true">${esc(department.icon)}</span><div><b>${esc(department.name)}</b><small>${active().filter(article=>departmentForArticle(article)===department.name).length} guides</small></div><span>Edit →</span></button>`).join('');
-  const resourceDepartmentRows=departments.map(department=>`<button type="button" class="admin-category-item admin-department-button admin-resource-department-button" data-admin-resources="${esc(department.name)}"><span class="admin-department-symbol" aria-hidden="true">${esc(department.icon)}</span><div><b>${esc(department.name)}</b><small>${(department.resources||[]).length} learning resources</small></div><span>Manage →</span></button>`).join('');
+  const departmentRows=departments.map(department=>{
+    const guideCount=active().filter(article=>departmentForArticle(article)===department.name).length;
+    const resourceCount=(department.resources||[]).length;
+    return `<button type="button" class="admin-category-item admin-department-button" data-admin-department="${esc(department.name)}"><span class="admin-department-symbol" aria-hidden="true">${esc(department.icon)}</span><div><b>${esc(department.name)}</b><small>${guideCount} ${guideCount===1?'guide':'guides'} · ${resourceCount} ${resourceCount===1?'resource':'resources'}</small></div><span>Manage →</span></button>`
+  }).join('');
   const pendingCount=requests.filter(request=>request.type==='knowledge-suggestion'&&!request.archived&&!['Approved','Denied'].includes(request.status)).length;
   return `<div class="page-title">
       <div class="eyebrow">ENSIGHT DEMO · ADMIN</div><h1>Administration</h1><p>Choose what you want to update.</p>
     </div>
     <div class="admin-shortcuts admin-quick-actions">
       <button class="admin-shortcut" data-action="new-article"><span class="shortcut-symbol">＋</span><b>Add a guide</b><small>Create a guide for a department.</small></button>
-      <button class="admin-shortcut" data-action="admin-department-list"><span class="shortcut-symbol">◫</span><b>Edit departments</b><small>Update department information and resources.</small></button>
+      <button class="admin-shortcut" data-action="admin-department-list"><span class="shortcut-symbol">◫</span><b>Manage departments</b><small>Add a department or update its content.</small></button>
       <button class="admin-shortcut" data-page="Queue"><span class="shortcut-symbol">✓</span><b>Review suggestions ${pendingCount?`(${pendingCount})`:''}</b><small>Approve or decline submitted guide ideas.</small></button>
     </div>
     <section class="admin-panel admin-category-panel" id="admin-departments">
-      <div class="panel-heading"><div><div class="eyebrow">DEPARTMENTS</div><h2>Department content</h2></div></div>
-      <p class="page-intro">Choose a department to edit its overview, responsibilities, pages, and learning resources.</p>
-      <div class="admin-category-list">${departmentRows}</div>
-    </section>
-    <section class="admin-panel admin-category-panel" id="admin-learning-resources">
-      <div class="panel-heading"><div><div class="eyebrow">LEARNING PATHS</div><h2>Learning resources</h2></div></div>
-      <p class="page-intro">Choose a department to add, edit, or remove its guides, videos, and exercises.</p>
-      <div class="admin-category-list">${resourceDepartmentRows}</div>
+      <div class="panel-heading"><div><div class="eyebrow">DEPARTMENTS</div><h2>Department workspaces</h2></div><button class="btn" type="button" data-action="new-department">＋ Add department</button></div>
+      <p class="page-intro">Choose a department to manage its overview, pages, and resource library together.</p>
+      <div class="admin-category-list admin-department-list">${departmentRows}</div>
     </section>
     <section class="admin-panel admin-category-panel" id="admin-guides">
       <div class="panel-heading"><div><div class="eyebrow">CONTENT</div><h2>Guides and categories</h2></div><div class="admin-library-actions"><button class="btn" data-action="new-article">＋ Add guide</button><button class="btn outline" data-action="new-category">＋ Add category</button></div></div>
@@ -882,6 +1152,7 @@ function updateQueueUnreadCount(){
 }
 let renderedViewKey='';
 function render(){
+  clearResourceObjectUrls();
   applyDarkModePreference();
   if(!role){
     renderedViewKey='login';
@@ -903,9 +1174,9 @@ function render(){
   document.querySelector('.topbar').style.display='';
   document.querySelector('footer').style.display='';
   document.querySelectorAll('[data-page=Admin],[data-page=Queue],[data-page=Analytics]').forEach(n=>n.style.display=role==='admin'?'':'none');
-  if(role!=='admin'&&['Admin','Queue','Analytics'].includes(page))page='Home';
+  if(role!=='admin'&&['Admin','DepartmentAdmin','Queue','Analytics'].includes(page))page='Home';
   updateQueueUnreadCount();
-  const viewKey=`${role}:${document.body.dataset.department}:${current?`article:${current.id}`:page}`;
+  const viewKey=`${role}:${document.body.dataset.department}:${current?`article:${current.id}`:page==='LearningStage'?`learning-stage:${currentLearningStageId}`:page}`;
   const showLoginArrival=!renderedViewKey||renderedViewKey==='login';
   const showViewTransition=Boolean(renderedViewKey)&&renderedViewKey!=='login'&&renderedViewKey!==viewKey;
   renderedViewKey=viewKey;
@@ -915,10 +1186,10 @@ function render(){
   if(footerAuth)footerAuth.textContent=LOCAL_DEMO_MODE?'Local demo · no account authentication':'Secure username and password sign-in';
   const departmentLabel=document.querySelector('#department-label');
   if(departmentLabel)departmentLabel.textContent=activeDepartment.toUpperCase();
-  document.querySelector('#crumb-page').textContent=current?'Knowledge Page':({Home:'Overview',Department:'Department Space',KnowledgeHub:'Knowledge Hub',LearningPath:'Learning Paths',Workspace:'My Learning Workspace',Articles:'Browse Guides',Categories:'Categories',Assistant:'Reference Assistant',NewRequest:'Suggest a Guide',Requests:'My Requests',Admin:'Administration',Queue:'Guide Review',Analytics:'Analytics',Settings:'Settings'}[page]||'Overview');
-  const activeNavPage=['KnowledgeHub','LearningPath','Articles','Categories'].includes(page)?'KnowledgeHub':page;
+  document.querySelector('#crumb-page').textContent=current?'Knowledge Page':({Home:'Overview',Department:'Department Space',KnowledgeHub:'Knowledge Hub',LearningPath:'Learning Paths',LearningStage:'Learning Page',Resources:'Department Resources',DepartmentAdmin:'Department Workspace',Workspace:'My Learning Workspace',Articles:'Browse Guides',Categories:'Categories',Assistant:'Reference Assistant',NewRequest:'Suggest a Guide',Requests:'My Requests',Admin:'Administration',Queue:'Guide Review',Analytics:'Analytics',Settings:'Settings'}[page]||'Overview');
+  const activeNavPage=['KnowledgeHub','LearningPath','LearningStage','Resources','Articles','Categories'].includes(page)?'KnowledgeHub':page==='DepartmentAdmin'?'Admin':page;
   document.querySelectorAll('.nav').forEach(n=>n.classList.toggle('active',n.dataset.page===activeNavPage));
-  let views={Home:home,Department:departmentPage,KnowledgeHub:knowledgeHubPage,LearningPath:learningPathPage,Workspace:workspacePage,Articles:articleList,Categories:categoriesPage,Assistant:assistant,NewRequest:requestFormPage,Requests:requestPage,Admin:admin,Queue:queuePage,Analytics:analyticsPage,Settings:settingsPage};
+  let views={Home:home,Department:departmentPage,KnowledgeHub:knowledgeHubPage,LearningPath:learningPathPage,LearningStage:learningStagePage,Resources:resourceLibraryPage,DepartmentAdmin:departmentAdminPage,Workspace:workspacePage,Articles:articleList,Categories:categoriesPage,Assistant:assistant,NewRequest:requestFormPage,Requests:requestPage,Admin:admin,Queue:queuePage,Analytics:analyticsPage,Settings:settingsPage};
   const app=document.querySelector('#app');
   app.innerHTML=current?detail(current):(views[page]||home)();
   if(LOCAL_DEMO_MODE)app.insertAdjacentHTML('afterbegin','<aside class="local-demo-banner" role="status"><b>LOCAL DEMO</b><span>Changes are saved only in this browser. No database or real account authentication is used.</span></aside>');
@@ -929,8 +1200,9 @@ function render(){
   if(page!=='Home'){
     const backBar=document.createElement('div');
     backBar.className='view-backbar';
-    const knowledgeHubSubpage=['LearningPath','Articles','Categories'].includes(page);
-    backBar.innerHTML=`<button type="button" class="view-back-button" data-action="back" aria-label="Go back"><span aria-hidden="true">←</span><b>Back</b></button><span class="view-back-current">${esc(current?'Knowledge Page':({KnowledgeHub:'Knowledge Hub',Department:'Department Space',LearningPath:'Learning Paths',Workspace:'My Learning Workspace',Articles:'Browse Guides',Categories:'Categories',Assistant:'Reference Assistant',NewRequest:'Suggest a Guide',Requests:'My Requests',Admin:'Administration',Queue:'Guide Review',Analytics:'Analytics',Settings:'Settings'}[page]||'Page'))}</span><button type="button" class="view-overview-button" data-page="${knowledgeHubSubpage?'KnowledgeHub':'Home'}">${knowledgeHubSubpage?'Back to Knowledge Hub':'Back to overview'} <span aria-hidden="true">→</span></button>`;
+    const knowledgeHubSubpage=['LearningPath','LearningStage','Resources','Articles','Categories'].includes(page);
+    const departmentAdminSubpage=page==='DepartmentAdmin';
+    backBar.innerHTML=`<button type="button" class="view-back-button" data-action="back" aria-label="Go back"><span aria-hidden="true">←</span><b>Back</b></button><span class="view-back-current">${esc(current?'Knowledge Page':({KnowledgeHub:'Knowledge Hub',Department:'Department Space',LearningPath:'Learning Paths',LearningStage:'Learning Page',Resources:'Department Resources',DepartmentAdmin:'Department Workspace',Workspace:'My Learning Workspace',Articles:'Browse Guides',Categories:'Categories',Assistant:'Reference Assistant',NewRequest:'Suggest a Guide',Requests:'My Requests',Admin:'Administration',Queue:'Guide Review',Analytics:'Analytics',Settings:'Settings'}[page]||'Page'))}</span><button type="button" class="view-overview-button" data-page="${knowledgeHubSubpage?'KnowledgeHub':departmentAdminSubpage?'Admin':'Home'}">${knowledgeHubSubpage?'Back to Knowledge Hub':departmentAdminSubpage?'Back to Administration':'Back to overview'} <span aria-hidden="true">→</span></button>`;
     app.prepend(backBar);
   }
   if(showLoginArrival){
@@ -953,12 +1225,32 @@ function openModal(type,a){
   editing=type==='article'?(a||null):null;
   let body;
   if(type==='department')body=`<div class="modal-head"><h2>Choose your department</h2><button class="close" data-close>×</button></div><p class="page-intro">ENSight personalises recommended learning and department pages for the space you select.</p><div class="department-switcher">${departments.map(department=>`<button class="department-choice ${department.name===activeDepartment?'selected':''}" data-select-department="${esc(department.name)}"><span>${department.icon}</span><div><b>${esc(department.name)}</b><small>${esc(department.focus)}</small></div>${department.name===activeDepartment?'✓':''}</button>`).join('')}</div>`;
-  else if(type==='department-admin'){
-    const department=departments.find(item=>item.name===String(a||activeDepartment))||departments[0];
-    body=`<div class="modal-head"><h2>Edit department</h2><button class="close" data-close>×</button></div>
-      <p class="page-intro">Editing <b>${esc(department.name)}</b>. Update the main details here; optional content is below.</p>
-      <form class="form" id="department-admin-form">
-        <input type="hidden" name="department" value="${esc(department.name)}">
+  else if(type==='department-delete'){
+    const name=String(a||''),department=departments.find(item=>item.name===name),destinations=departments.filter(item=>item.name!==name);
+    if(!department){body='<div class="modal-head"><h2>Department not found</h2><button class="close" data-close>×</button></div><p class="page-intro">This department may already have been deleted.</p>'}
+    else{
+      const guideCount=articles.filter(article=>departmentForArticle(article)===name).length;
+      const resourceCount=(department.resources||[]).length;
+      const personalCount=personalGuides.filter(guide=>guide.department===name).length;
+      const destination=destinations.find(item=>item.name===activeDepartment)?.name||destinations[0]?.name||'';
+      body=`<div class="modal-head"><h2>Delete department</h2><button class="close" data-close>×</button></div>
+        <p class="page-intro">Delete <b>${esc(name)}</b>? Its guides, learning resources, and personal drafts will be moved to another department so the content is kept.</p>
+        <p class="category-usage-note">${guideCount} ${guideCount===1?'guide':'guides'}, ${resourceCount} ${resourceCount===1?'learning resource':'learning resources'}, and ${personalCount} ${personalCount===1?'personal draft':'personal drafts'} will be moved.</p>
+        <form class="form" id="department-delete-form" data-department="${esc(name)}">
+          <label>Move content to<select name="destination" required>${destinations.map(item=>`<option value="${esc(item.name)}" ${item.name===destination?'selected':''}>${esc(item.name)}</option>`).join('')}</select></label>
+          <div class="category-form-actions"><button type="button" class="btn outline" data-close>Cancel</button><button class="btn category-delete-button">Delete department</button></div>
+        </form>`;
+    }
+  }
+  else if(type==='department-admin'||type==='department-create'){
+    const isNew=type==='department-create';
+    const department=isNew
+      ?{name:'',icon:departmentIconChoices[0].symbol,focus:'',overview:'',responsibilities:[],environment:[],pages:[],learningStages:normalizeLearningPathStages(),resources:[]}
+      :departments.find(item=>item.name===String(a||activeDepartment))||departments[0];
+    body=`<div class="modal-head"><h2>${isNew?'Add department':'Edit department'}</h2><button class="close" data-close>×</button></div>
+      <p class="page-intro">${isNew?'Create a department space that people can use across guides and learning resources.':'Editing <b>'+esc(department.name)+'</b>. Update the main details here; optional content is below.'}</p>
+      <form class="form" id="department-admin-form" data-new-department="${isNew}">
+        ${isNew?'<label>Department name<input name="department" required maxlength="60" placeholder="e.g. Training/ Testing department"></label>':`<input type="hidden" name="department" value="${esc(department.name)}">`}
         <label>Department focus<input name="focus" required value="${esc(department.focus)}"></label>
         <label>Overview<textarea name="overview" required rows="3">${esc(department.overview)}</textarea></label>
         <details class="admin-details">
@@ -968,23 +1260,61 @@ function openModal(type,a){
             <label>Department symbol<select name="icon">${departmentIconOptions(department.icon)}</select><small>Choose the symbol shown on the department card and learning pages.</small></label>
             <label>Responsibilities<textarea name="responsibilities" rows="4">${esc((department.responsibilities||[]).join('\n'))}</textarea><small>Write one responsibility per line.</small></label>
             <label>Tools and environment<textarea name="environment" rows="4">${esc((department.environment||[]).join('\n'))}</textarea><small>Write one tool or system per line.</small></label>
-            <label>Knowledge pages<textarea name="pages" rows="4">${esc((department.pages||[]).join('\n'))}</textarea><small>Write one page name per line.</small></label>
-            <section class="admin-resource-editor">
-              <div class="admin-resource-heading">
-                <div><h3>Learning resources</h3><p>These guides, videos and exercises appear in this department’s learning path. Add, edit or remove them below.</p></div>
-                <button class="btn outline" type="button" data-add-department-resource>＋ Add resource</button>
-              </div>
-              <div class="admin-resource-list" id="admin-resource-list">${(department.resources||[]).length?department.resources.map((resource,index)=>departmentResourceRow(resource,index+1)).join(''):'<p class="admin-resource-empty" data-resource-empty>No resources yet. Add one when you are ready.</p>'}</div>
-            </section>
           </div>
         </details>
-        <button class="btn">Save department</button>
+        <button class="btn">${isNew?'Add department':'Save department'}</button>
+        ${isNew?'':`<section class="department-danger-zone">
+          <div class="eyebrow">DANGER ZONE</div>
+          <div class="department-danger-zone-content">
+            <div><h3>Delete this department</h3><p>Guides, learning resources, and personal drafts will be moved to another department before removal.</p></div>
+            <button type="button" class="btn outline category-delete-button" data-delete-department="${esc(department.name)}" ${departments.length<=1?'disabled':''}>Delete department</button>
+          </div>
+          ${departments.length<=1?'<small class="department-danger-note">ENSight must keep at least one department.</small>':''}
+        </section>`}
       </form>`;
   }
   else if(type==='personal-guide'){
     const personal=a||null;
     const availableDepartments=LOCAL_DEMO_MODE&&role==='employee'?departments.filter(department=>department.name===activeDepartment):departments;
     body=`<div class="modal-head"><h2>${personal?'Edit':'Create'} personal guide</h2><button class="close" data-close>×</button></div><p class="page-intro">This guide stays private to you until you submit it for departmental review.</p><form class="form" id="personal-guide-form"><label>Guide title<input name="title" required value="${esc(personal?.title||'')}" placeholder="e.g. Prepare a laptop for a new employee"></label><div class="row"><label>Department<select name="department">${availableDepartments.map(department=>`<option ${department.name===activeDepartment?'selected':''}>${esc(department.name)}</option>`).join('')}</select></label><label>Folder<input name="folder" value="${esc(personal?.folder||'')}" placeholder="e.g. Device handovers"></label></div><label>Steps — one per line<textarea name="steps" required rows="7" placeholder="Check the asset inventory&#10;Confirm the device allocation&#10;Inspect and prepare the laptop&#10;Complete the handover">${esc(personal?Array.from({length:personal.steps||0},(_,index)=>`Step ${index+1}`).join('\n'):'')}</textarea></label><div class="personal-privacy"><span>Private draft</span><small>Visible only to you until submitted for review.</small></div><button class="btn">${personal?'Save draft':'Create draft'}</button></form>`;
+  }
+  else if(type==='learning-page'){
+    const stage=a||null;
+    body=`<div class="modal-head"><h2>${stage?'Edit':'Add'} learning page</h2><button class="close" data-close>×</button></div><p class="page-intro">Create a page for ${esc(managedDepartmentName)}. Add the page text below; it will be available from the department learning path.</p><form class="form learning-page-editor" id="learning-page-form" data-stage-id="${esc(stage?.id||'')}"><label>Page title<input name="name" required maxlength="160" value="${esc(stage?.name||'')}" placeholder="e.g. Network fundamentals"></label><label>Short summary<textarea name="detail" rows="2" maxlength="500" placeholder="What will learners understand after reading this page?">${esc(stage?.detail||'')}</textarea></label><label>Page content<textarea name="content" required rows="16" placeholder="# Getting started&#10;&#10;Write the page content here. Separate paragraphs with a blank line.&#10;&#10;## Before you begin&#10;&#10;- List important points as bullets&#10;- Add the next step">${esc(stage?.content||'')}</textarea><small>Use blank lines between paragraphs. Start a line with #, ##, or ### for a heading, or - for a bullet.</small></label><div class="category-form-actions"><button type="button" class="btn outline" data-close>Cancel</button><button class="btn">${stage?'Save page':'Add page'}</button></div></form>`;
+  }
+  else if(type==='learning-page-delete'){
+    const stage=a||{};
+    body=`<div class="modal-head"><h2>Delete learning page?</h2><button class="close" data-close aria-label="Close dialog">×</button></div><p class="page-intro">Delete <b>${esc(stage.name||'this page')}</b> and its content from ${esc(managedDepartmentName)}?</p><div class="category-form-actions"><button type="button" class="btn outline" data-close>Cancel</button><button type="button" class="btn category-delete-button" data-confirm-delete-learning-page="${esc(stage.id||'')}">Delete page</button></div>`;
+  }
+  else if(type==='department-resource'){
+    const resource=a||null,files=resourceFilesOf(resource),department=departments.find(item=>item.name===managedDepartmentName);
+    const stages=normalizeLearningPathStages(department?.learningStages);
+    const currentStage=String(resource?.stage||'');
+    const stageOptions=[
+      ...(currentStage&&!stages.some(stage=>stage.name===currentStage)?[`<option value="${esc(currentStage)}" selected>Existing section: ${esc(currentStage)}</option>`]:[]),
+      ...stages.map((stage,index)=>`<option value="${esc(stage.name)}" ${currentStage?stage.name===currentStage?'selected':'':index===0?'selected':''}>${esc(stage.name)}</option>`)
+    ].join('')||'<option value="">Not assigned</option>';
+    body=`<div class="modal-head"><h2>${resource?'Edit':'Add'} a ${esc(managedDepartmentName)} resource</h2><button class="close" data-close>×</button></div>
+      <p class="page-intro">Create one resource, add a short explanation, then attach the complete guide and supporting files. Long documents stay as files; you do not need to copy 30 pages into the form.</p>
+      <form class="form resource-editor-form" id="department-resource-form" data-resource-id="${esc(resource?.id||'')}">
+        <label>Resource title<input name="title" required maxlength="160" value="${esc(resource?.title||'')}" placeholder="e.g. Network troubleshooting handbook"></label>
+        <div class="row"><label>Type<select name="type">${departmentResourceTypes.map(type=>`<option ${type===(resource?.type||'Guide')?'selected':''}>${esc(type)}</option>`).join('')}</select></label><label>Estimated time<input name="duration" maxlength="40" value="${esc(resource?.duration||'')}" placeholder="e.g. 15 min"></label></div>
+        <label>Short description<textarea name="description" rows="4" maxlength="12000" placeholder="Explain what this resource covers and who should use it.">${esc(resource?.description||'')}</textarea></label>
+        <label>Learning path section<select name="stage">${stageOptions}</select></label>
+        <label>Video or reference link (optional)<input type="text" inputmode="url" name="externalUrl" maxlength="1000" value="${esc(resource?.externalUrl||'')}" placeholder="https://… or /demo-resources/file.pdf"><small>Add a trusted HTTP(S) link or bundled demo file path. Uploaded videos can be attached below.</small></label>
+        ${files.length?`<fieldset class="resource-existing-files"><legend>Current attachments</legend>${files.map(file=>`<label class="resource-remove-file"><input type="checkbox" name="removeFile" value="${esc(file.id)}"><span>${esc(file.name)} <small>${formatFileSize(file.size)}</small></span><b>Remove</b></label>`).join('')}</fieldset>`:''}
+        <label class="resource-upload-field">Add attachments<input name="attachments" type="file" accept="${resourceFileAccept}" multiple><small>PDF, Word, Excel, PowerPoint, PNG/JPG/WebP/GIF, MP4/WebM/MOV. Up to 15 files total, 50 MB each, 100 MB per resource.</small></label>
+        <p class="resource-form-hint">PDFs, images and videos are displayed in the library. Office files can be opened or downloaded. Add a description, link or attachment before saving.</p>
+        <div class="category-form-actions"><button type="button" class="btn outline" data-close>Cancel</button><button class="btn">${resource?'Save resource':'Add resource'}</button></div>
+      </form>`;
+  }
+  else if(type==='resource-viewer'){
+    const resource=a||{};
+    body=`<div class="modal-head"><div><span class="eyebrow">${esc(resource.type||'DEPARTMENT RESOURCE')}</span><h2>${esc(resource.title||'Resource')}</h2></div><button class="close" data-close aria-label="Close resource">×</button></div><div class="resource-viewer-content" id="resource-viewer-content"><p class="empty">Loading resource…</p></div>`;
+  }
+  else if(type==='resource-delete'){
+    const resource=a||{};
+    body=`<div class="modal-head"><h2>Delete resource?</h2><button class="close" data-close>×</button></div><p class="page-intro">Delete <b>${esc(resource.title||'this resource')}</b> and its attachments? This cannot be undone.</p><div class="category-form-actions"><button type="button" class="btn outline" data-close>Cancel</button><button type="button" class="btn category-delete-button" data-confirm-delete-resource="${esc(resource.id||'')}">Delete resource</button></div>`;
   }
   else if(type==='notifications')body=`<div class="modal-head"><h2>Notifications</h2><button class="close" data-close>×</button></div><div class="notification-card"><span class="eyebrow">ENS IT · DEMO</span><b>Security reminder</b><p>Never share a password or one-time MFA code with anyone.</p></div>${load('ens_preferences',{digest:true,compact:false}).digest?weeklyDigestNotification():'<div class="notification-card"><span class="eyebrow">WEEKLY KNOWLEDGE DIGEST</span><b>Digest paused</b><p>Turn on the weekly knowledge digest in Settings to see guide updates here.</p></div>'}`;
   else if(type==='signin')body=`<div class="modal-head"><h2>Sign in required</h2><button class="close" data-close>×</button></div><p>Enter your username and password on the sign-in screen.</p>`;
@@ -1032,7 +1362,78 @@ function openModal(type,a){
         <button class="btn">${a?'Save changes':'Publish guide'}</button>
       </form>`;
   }
-  document.querySelector('#modal-root').innerHTML=`<div class="modal-back"><div class="modal">${body}</div></div>`;
+  document.querySelector('#modal-root').innerHTML=`<div class="modal-back"><div class="modal ${type==='resource-viewer'?'resource-viewer-modal':''}">${body}</div></div>`;
+}
+function formatFileSize(value){
+  const size=Number(value)||0;
+  if(size<1024)return `${size} B`;
+  if(size<1024*1024)return `${(size/1024).toFixed(0)} KB`;
+  return `${(size/(1024*1024)).toFixed(1)} MB`;
+}
+function resourceFileType(file){
+  const extension=String(file.name||'').split('.').pop().toLowerCase();
+  return file.type||resourceFileMimeTypes[extension]||'application/octet-stream';
+}
+async function openResourceViewer(resource,departmentName=activeDepartment){
+  clearResourceObjectUrls();
+  openModal('resource-viewer',resource);
+  const content=document.querySelector('#resource-viewer-content');
+  if(!content)return;
+  try{
+    const files=resourceFilesOf(resource);
+    const previews=[];
+    for(const file of files){
+      const url=await loadResourceFile(file);
+      resourceObjectUrls.push(url);
+      const type=resourceFileType(file);
+      if(type==='application/pdf'){
+        previews.push(`<section class="resource-file-preview"><h3>${esc(file.name)}</h3><iframe title="${esc(file.name)}" src="${url}"></iframe><a class="resource-download" href="${url}" target="_blank" rel="noopener">Open PDF in a new tab ↗</a></section>`);
+      }else if(type.startsWith('image/')){
+        previews.push(`<figure class="resource-file-preview resource-image-preview"><img src="${url}" alt="${esc(file.name)}"><figcaption>${esc(file.name)} <a class="resource-download" href="${url}" download="${esc(file.name)}">Download</a></figcaption></figure>`);
+      }else if(type.startsWith('video/')){
+        previews.push(`<section class="resource-file-preview"><h3>${esc(file.name)}</h3><video controls preload="metadata" src="${url}">Your browser cannot play this video. <a href="${url}" download="${esc(file.name)}">Download video</a></video></section>`);
+      }else{
+        previews.push(`<a class="resource-attachment-link" href="${url}" download="${esc(file.name)}"><span aria-hidden="true">▤</span><span><b>${esc(file.name)}</b><small>${formatFileSize(file.size)} · Download or open in its app</small></span><span>↓</span></a>`);
+      }
+    }
+    let external='';
+    if(resource.externalUrl){
+      let parsed;
+      try{parsed=new URL(resource.externalUrl,window.location.origin)}catch{}
+      if(parsed&&['http:','https:'].includes(parsed.protocol)){
+        const host=parsed.hostname.toLowerCase(),path=parsed.pathname.toLowerCase();
+        const youtubeHost=['youtube.com','www.youtube.com','m.youtube.com','youtu.be'].includes(host);
+        const videoId=youtubeHost?(host==='youtu.be'?parsed.pathname.split('/').filter(Boolean)[0]:parsed.searchParams.get('v')||/^\/(?:embed|shorts)\/([^/]+)/.exec(parsed.pathname)?.[1]):'';
+        if(videoId&&/^[A-Za-z0-9_-]{11}$/.test(videoId)){
+          const embedUrl=`https://www.youtube-nocookie.com/embed/${videoId}?rel=0`;
+          external=`<section class="resource-file-preview"><iframe title="${esc(resource.title||'Resource video')}" src="${embedUrl}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe><a class="resource-download" href="${esc(parsed.href)}" target="_blank" rel="noopener noreferrer">Open video on YouTube ↗</a></section>`;
+        }else if(path.endsWith('.pdf')){
+          external=`<section class="resource-file-preview"><h3>${esc(resource.title||'PDF resource')}</h3><iframe title="${esc(resource.title||'PDF resource')}" src="${esc(parsed.href)}" loading="lazy"></iframe><a class="resource-download" href="${esc(parsed.href)}" target="_blank" rel="noopener noreferrer">Open PDF in a new tab ↗</a></section>`;
+        }else if(parsed.origin===window.location.origin&&/\.(?:docx?|xlsx?|pptx?)$/.test(path)){
+          external=`<a class="resource-attachment-link" href="${esc(parsed.href)}" download><span aria-hidden="true">▤</span><span><b>${esc(resource.title||'Download document')}</b><small>Office document · Download or open in its app</small></span><span>↓</span></a>`;
+        }else{
+          external=`<a class="resource-external-link" href="${esc(parsed.href)}" target="_blank" rel="noopener noreferrer">Open linked video or reference ↗</a>`;
+        }
+      }
+    }
+    content.innerHTML=`${resource.description?`<p class="resource-viewer-description">${esc(resource.description)}</p>`:''}<div class="resource-viewer-meta">${esc(departmentName)}${resource.stage?` · ${esc(resource.stage)}`:''}${resource.duration?` · ${esc(resource.duration)}`:''}</div>${external}${previews.length?`<div class="resource-viewer-files">${previews.join('')}</div>`:external?'':'<p class="empty">This resource has no attachments or linked content.</p>'}`;
+  }catch(error){
+    clearResourceObjectUrls();
+    content.innerHTML=`<p class="resource-viewer-error" role="alert">Could not load this resource: ${esc(error.message)}</p>`;
+    toast(`Could not open resource: ${error.message}`);
+  }
+}
+function referencedResourceFileIds(){
+  return new Set(departments.flatMap(department=>(department.resources||[]).flatMap(resource=>resourceFilesOf(resource).map(file=>String(file.id)))));
+}
+async function removeUnreferencedResourceFiles(files){
+  const referenced=referencedResourceFileIds(),unused=files.filter(file=>file.id&&!referenced.has(String(file.id)));
+  const results=await Promise.allSettled(unused.map(file=>deleteResourceFile(file.id)));
+  const failures=results.filter(result=>result.status==='rejected');
+  if(failures.length){
+    console.error('[ENSight] Could not remove all unreferenced resource files',failures.map(result=>result.reason));
+    toast('Resource saved, but one or more old attachments could not be removed.');
+  }
 }
 function openReviewDeleteConfirmation(request,publishedGuide){
   const removesGuide=Boolean(publishedGuide);
@@ -1042,41 +1443,97 @@ function openReviewDeleteConfirmation(request,publishedGuide){
 document.addEventListener('click',async e=>{
   const t=e.target.closest('button,[data-page]');
   if(!t)return;
-  if(t.dataset.addDepartmentResource!==undefined){
+  if(t.dataset.learningPageHandle&&suppressLearningPageHandleClick){e.preventDefault();e.stopImmediatePropagation();suppressLearningPageHandleClick=false;return}
+  if(t.dataset.departmentAdminTab){
     if(role!=='admin'){toast('Administrator access is required');return}
-    const list=document.querySelector('#admin-resource-list');
-    if(!list){toast('Could not find the learning resources list');return}
-    list.querySelector('[data-resource-empty]')?.remove();
-    const index=list.querySelectorAll('[data-resource-row]').length+1;
-    list.insertAdjacentHTML('beforeend',departmentResourceRow({},index));
-    list.querySelector('[data-resource-row]:last-child [data-resource-title]')?.focus();
-    return
+    departmentAdminTab=t.dataset.departmentAdminTab;
+    render();return
   }
-  if(t.dataset.removeDepartmentResource!==undefined){
+  if(t.dataset.resourceTypeFilter!==undefined){
+    resourceTypeFilter=t.dataset.resourceTypeFilter;
+    render();return
+  }
+  if(t.dataset.action==='new-department-resource'){
     if(role!=='admin'){toast('Administrator access is required');return}
-    const row=t.closest('[data-resource-row]'),list=row?.parentElement;
-    row?.remove();
-    if(list&&!list.querySelector('[data-resource-row]'))list.innerHTML='<p class="admin-resource-empty" data-resource-empty>No resources yet. Add one when you are ready.</p>';
-    list?.querySelectorAll('[data-resource-row]').forEach((resourceRow,index)=>{resourceRow.querySelector('legend').textContent=`Resource ${index+1}`});
-    return
+    openModal('department-resource');return
+  }
+  if(t.dataset.action==='edit-department-details'){
+    if(role!=='admin'){toast('Administrator access is required');return}
+    openModal('department-admin',managedDepartmentName);return
+  }
+  if(t.dataset.action==='new-learning-page'){
+    if(role!=='admin'){toast('Administrator access is required');return}
+    openModal('learning-page');return
+  }
+  if(t.dataset.action==='edit-learning-page'){
+    if(role!=='admin'){toast('Administrator access is required');return}
+    const stage=normalizeLearningPathStages(departments.find(item=>item.name===managedDepartmentName)?.learningStages).find(item=>item.id===t.dataset.stageId);
+    if(!stage){toast('Learning page not found');return}
+    openModal('learning-page',stage);return
+  }
+  if(t.dataset.action==='delete-learning-page'){
+    if(role!=='admin'){toast('Administrator access is required');return}
+    const stage=normalizeLearningPathStages(departments.find(item=>item.name===managedDepartmentName)?.learningStages).find(item=>item.id===t.dataset.stageId);
+    if(!stage){toast('Learning page not found');return}
+    openModal('learning-page-delete',stage);return
+  }
+  if(t.dataset.confirmDeleteLearningPage){
+    if(role!=='admin'){toast('Administrator access is required');return}
+    const department=departments.find(item=>item.name===managedDepartmentName),stages=normalizeLearningPathStages(department?.learningStages);
+    const removedStage=stages.find(stage=>stage.id===t.dataset.confirmDeleteLearningPage);
+    if(!removedStage){toast('Learning page not found');return}
+    if(!await persistDepartmentUpdate(managedDepartmentName,item=>({...item,learningStages:stages.filter(stage=>stage.id!==removedStage.id),resources:(item.resources||[]).map(resource=>resource.stage===removedStage.name?{...resource,stage:''}:resource)})))return;
+    document.querySelector('#modal-root').innerHTML='';
+    render();toast('Learning page deleted');return
+  }
+  if(t.dataset.action==='edit-department-resource'){
+    if(role!=='admin'){toast('Administrator access is required');return}
+    const department=departments.find(item=>item.name===managedDepartmentName);
+    const resource=department?.resources?.find(item=>String(item.id)===t.dataset.resourceId);
+    if(!resource){toast('Resource not found');return}
+    openModal('department-resource',resource);return
+  }
+  if(t.dataset.action==='delete-department-resource'){
+    if(role!=='admin'){toast('Administrator access is required');return}
+    const resource=departments.find(item=>item.name===managedDepartmentName)?.resources?.find(item=>String(item.id)===t.dataset.resourceId);
+    if(!resource){toast('Resource not found');return}
+    openModal('resource-delete',resource);return
+  }
+  if(t.dataset.confirmDeleteResource){
+    if(role!=='admin'){toast('Administrator access is required');return}
+    const department=departments.find(item=>item.name===managedDepartmentName);
+    const resource=department?.resources?.find(item=>String(item.id)===t.dataset.confirmDeleteResource);
+    if(!resource){toast('Resource not found');return}
+    const previousDepartments=departments;
+    departments=departments.map(item=>item.name===department.name?{...item,resources:item.resources.filter(existing=>String(existing.id)!==String(resource.id))}:item);
+    if(!await persistDatabaseChanges(()=>{departments=previousDepartments})){render();return}
+    document.querySelector('#modal-root').innerHTML='';
+    render();
+    await removeUnreferencedResourceFiles(resourceFilesOf(resource));
+    toast('Resource deleted');return
   }
   if(t.dataset.action==='admin-department-list'){if(role!=='admin'){toast('Administrator access is required');return}document.querySelector('#admin-departments')?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});return}
-  if(t.dataset.action==='admin-departments'){if(role!=='admin'){toast('Administrator access is required');return}openModal('department-admin',activeDepartment);return}
-  if(t.dataset.adminDepartment){if(role!=='admin'){toast('Administrator access is required');return}openModal('department-admin',t.dataset.adminDepartment);return}
-  if(t.dataset.adminResources){
+  if(t.dataset.action==='new-department'){if(role!=='admin'){toast('Administrator access is required');return}openModal('department-create');return}
+  if(t.dataset.deleteDepartment){
     if(role!=='admin'){toast('Administrator access is required');return}
-    openModal('department-admin',t.dataset.adminResources);
-    const settings=document.querySelector('#department-admin-form > details.admin-details');
-    const resources=document.querySelector('.admin-resource-editor');
-    if(!settings||!resources){toast('Could not open learning resources for this department');return}
-    settings.open=true;
-    resources.scrollIntoView({block:'start'});
-    return
+    if(departments.length<=1){toast('Keep at least one department');return}
+    if(!departments.some(item=>item.name===t.dataset.deleteDepartment)){toast('Department not found');return}
+    openModal('department-delete',t.dataset.deleteDepartment);return
+  }
+  if(t.dataset.action==='admin-departments'){
+    if(role!=='admin'){toast('Administrator access is required');return}
+    managedDepartmentName=activeDepartment;departmentAdminTab='details';navigateTo('DepartmentAdmin');return
+  }
+  if(t.dataset.adminDepartment){
+    if(role!=='admin'){toast('Administrator access is required');return}
+    managedDepartmentName=t.dataset.adminDepartment;departmentAdminTab='details';navigateTo('DepartmentAdmin');return
   }
   if(t.dataset.action==='open-resource'){
-    const department=departmentData();
-    const resource=(department.resources||[]).find(item=>item.id===t.dataset.resourceId);
-    toast(resource?`Opened ${resource.title} in this demo`:'Learning resource opened');
+    const departmentName=page==='DepartmentAdmin'?managedDepartmentName:activeDepartment;
+    const department=departments.find(item=>item.name===departmentName);
+    const resource=(department?.resources||[]).find(item=>String(item.id)===t.dataset.resourceId);
+    if(!resource){toast('Learning resource not found');return}
+    await openResourceViewer(resource,departmentName);
     return
   }
   if(t.dataset.action==='department-switcher'){
@@ -1109,8 +1566,11 @@ document.addEventListener('click',async e=>{
     return
   }
   if(t.dataset.action==='open-stage'){
-    const stage=Number(t.dataset.stage);
-    toast(onboardingStages[stage]?.name?`${onboardingStages[stage].name} opened for ${activeDepartment}`:'Learning stage opened');
+    const stage=normalizeLearningPathStages(departmentData().learningStages).find(item=>item.id===t.dataset.stageId);
+    if(!stage){toast('Learning page not found');return}
+    currentLearningStageId=stage.id;
+    if(role==='admin')managedDepartmentName=activeDepartment;
+    navigateTo('LearningStage');
     return
   }
   if(t.dataset.action==='continue-learning'){
@@ -1213,7 +1673,7 @@ document.addEventListener('click',async e=>{
       return
   }
   if(t.dataset.page){
-    if(['Admin','Queue','Analytics'].includes(t.dataset.page)&&role!=='admin'){toast('Administrator demo access only');return}
+    if(['Admin','DepartmentAdmin','Queue','Analytics'].includes(t.dataset.page)&&role!=='admin'){toast('Administrator demo access only');return}
     if(t.dataset.page==='Queue'&&requests.some(request=>request.type==='knowledge-suggestion'&&request.unread===true)){
       const previous=requests;
       t.disabled=true;
@@ -1298,7 +1758,64 @@ document.addEventListener('click',async e=>{
     if(!await persistDatabaseChanges(()=>{a.archived=!a.archived})){render();return}
     render();toast(a.archived?'Guide archived':'Guide restored');return
   }
-  if(t.hasAttribute('data-close'))document.querySelector('#modal-root').innerHTML='';
+  if(t.hasAttribute('data-close')){clearResourceObjectUrls();document.querySelector('#modal-root').innerHTML=''}
+});
+let learningPageDrag=null,suppressLearningPageHandleClick=false;
+function clearLearningPageDragState(){
+  document.querySelectorAll('.learning-page-admin-row').forEach(row=>row.classList.remove('is-dragging','drop-before','drop-after'))
+}
+function updateLearningPageDropTarget(clientX,clientY){
+  if(!learningPageDrag)return;
+  const hit=document.elementFromPoint(clientX,clientY);
+  const row=hit instanceof Element?hit.closest('.learning-page-admin-row[data-stage-id]'):null;
+  document.querySelectorAll('.learning-page-admin-row').forEach(item=>item.classList.remove('drop-before','drop-after'));
+  learningPageDrag.targetId='';
+  if(!row||row.dataset.stageId===learningPageDrag.stageId)return;
+  const bounds=row.getBoundingClientRect(),after=clientY>=bounds.top+bounds.height/2;
+  row.classList.add(after?'drop-after':'drop-before');
+  learningPageDrag.targetId=row.dataset.stageId;
+  learningPageDrag.after=after;
+}
+document.addEventListener('pointerdown',e=>{
+  const handle=e.target instanceof Element?e.target.closest('[data-learning-page-handle]'):null;
+  if(!handle||role!=='admin'||!e.isPrimary||e.button!==0)return;
+  learningPageDrag={stageId:handle.dataset.learningPageHandle,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,active:false,targetId:'',after:false};
+});
+document.addEventListener('pointermove',e=>{
+  if(!learningPageDrag||e.pointerId!==learningPageDrag.pointerId)return;
+  if(!learningPageDrag.active&&Math.hypot(e.clientX-learningPageDrag.startX,e.clientY-learningPageDrag.startY)<6)return;
+  e.preventDefault();
+  if(!learningPageDrag.active){
+    learningPageDrag.active=true;
+    document.querySelector(`[data-stage-id="${CSS.escape(learningPageDrag.stageId)}"].learning-page-admin-row`)?.classList.add('is-dragging');
+  }
+  updateLearningPageDropTarget(e.clientX,e.clientY)
+});
+document.addEventListener('pointerup',async e=>{
+  if(!learningPageDrag||e.pointerId!==learningPageDrag.pointerId)return;
+  const drag=learningPageDrag;
+  if(drag.active)updateLearningPageDropTarget(e.clientX,e.clientY);
+  learningPageDrag=null;
+  clearLearningPageDragState();
+  if(!drag.active||!drag.targetId)return;
+  suppressLearningPageHandleClick=true;
+  setTimeout(()=>{suppressLearningPageHandleClick=false},150);
+  const stages=normalizeLearningPathStages(departments.find(item=>item.name===managedDepartmentName)?.learningStages);
+  const currentIndex=stages.findIndex(stage=>stage.id===drag.stageId),targetIndex=stages.findIndex(stage=>stage.id===drag.targetId);
+  const insertIndex=targetIndex+(drag.after?1:0),finalIndex=Math.max(0,Math.min(stages.length-1,insertIndex-(currentIndex<insertIndex?1:0)));
+  await moveLearningPage(managedDepartmentName,drag.stageId,finalIndex)
+});
+document.addEventListener('pointercancel',()=>{
+  learningPageDrag=null;
+  clearLearningPageDragState()
+});
+document.addEventListener('keydown',async e=>{
+  const handle=e.target instanceof Element?e.target.closest('[data-learning-page-handle]'):null;
+  if(!handle||role!=='admin'||!['ArrowUp','ArrowDown'].includes(e.key))return;
+  e.preventDefault();
+  const stageId=handle.dataset.learningPageHandle,stages=normalizeLearningPathStages(departments.find(item=>item.name===managedDepartmentName)?.learningStages);
+  const index=stages.findIndex(stage=>stage.id===stageId),targetIndex=index+(e.key==='ArrowUp'?-1:1);
+  await moveLearningPage(managedDepartmentName,stageId,targetIndex,{restoreFocus:true})
 });
 document.addEventListener('input',e=>{
   const searchId=e.target.id;
@@ -1319,20 +1836,24 @@ document.addEventListener('input',e=>{
     if(empty)empty.hidden=visibleCount>0;
     return
   }
-  if(!['global-search','hero-search','library-search'].includes(searchId))return;
+  if(!['global-search','hero-search','library-search','resource-search'].includes(searchId))return;
   if(searchId==='global-search'){refreshSearchSuggestions();return}
   query=value;render();
   const field=document.querySelector(`#${searchId}`);
   if(field){field.focus();field.setSelectionRange(query.length,query.length)}
-  refreshSearchSuggestions()
+  if(searchId!=='resource-search')refreshSearchSuggestions()
 });
 document.addEventListener('focusin',e=>{if(['global-search','hero-search','library-search'].includes(e.target.id))refreshSearchSuggestions()});
 document.addEventListener('change',async e=>{
+  if(e.target.id==='managed-department-select'){
+    managedDepartmentName=e.target.value;
+    render();return
+  }
   if(e.target.dataset.pref){
     const preference=e.target.dataset.pref,prefs=load('ens_preferences',{digest:true,compact:false,darkMode:false});
     prefs[preference]=e.target.checked;localStorage.setItem('ens_preferences',JSON.stringify(prefs));
     if(preference==='compact')applyCompactGuidesPreference();
-    if(preference==='darkMode')applyDarkModePreference();
+    if(preference==='darkMode')animateDarkModePreference();
     if(preference==='digest'){
       const state=readWeeklyDigestState(),now=Date.now();
       state.lastViewedAt=new Date(now).toISOString();state.nextDigestAt=e.target.checked?new Date(now).toISOString():null;
@@ -1342,40 +1863,185 @@ document.addEventListener('change',async e=>{
   }
 });
 document.addEventListener('submit',async e=>{
+  if(e.target.id==='department-resource-form'){
+    e.preventDefault();
+    if(role!=='admin'){toast('Administrator access is required');return}
+    const form=e.target,department=departments.find(item=>item.name===managedDepartmentName);
+    if(!department){toast('Choose a valid department before adding resources');return}
+    const formData=new FormData(form),resourceId=String(form.dataset.resourceId||'');
+    const existing=resourceId?(department.resources||[]).find(item=>String(item.id)===resourceId):null;
+    if(resourceId&&!existing){toast('This resource no longer exists');return}
+    const title=String(formData.get('title')||'').trim();
+    const description=String(formData.get('description')||'').trim();
+    const externalUrl=String(formData.get('externalUrl')||'').trim();
+    const newFiles=Array.from(form.querySelector('input[name="attachments"]')?.files||[]);
+    const removedIds=new Set(formData.getAll('removeFile').map(String));
+    const currentFiles=resourceFilesOf(existing).filter(file=>!removedIds.has(String(file.id)));
+    if(!title){toast('Add a title for this resource');return}
+    if(currentFiles.length+newFiles.length>resourceMaxFiles){toast(`A resource can have up to ${resourceMaxFiles} attachments`);return}
+    const totalSize=currentFiles.reduce((sum,file)=>sum+(Number(file.size)||0),0)+newFiles.reduce((sum,file)=>sum+file.size,0);
+    if(totalSize>resourceTotalMaxBytes){toast('Attachments for one resource must be 100 MB or smaller in total');return}
+    if(!description&&!externalUrl&&!currentFiles.length&&!newFiles.length){toast('Add a description, a link, or at least one attachment');return}
+    if(externalUrl){
+      let parsed;
+      try{parsed=new URL(externalUrl,window.location.origin)}catch{}
+      const absoluteHttpUrl=/^https?:\/\//i.test(externalUrl);
+      const bundledDemoResource=externalUrl.startsWith('/demo-resources/')&&parsed?.origin===window.location.origin&&parsed.pathname.startsWith('/demo-resources/');
+      if(!parsed||!['http:','https:'].includes(parsed.protocol)||(!absoluteHttpUrl&&!bundledDemoResource)){toast('Use a valid http or https link or a bundled demo file path');return}
+    }
+    for(const file of newFiles){
+      const extension=file.name.split('.').pop().toLowerCase(),expectedType=resourceFileMimeTypes[extension];
+      if(!expectedType){toast(`${file.name}: choose a PDF, Office document, image, or video file`);return}
+      if(file.size<=0||file.size>resourceFileMaxBytes){toast(`${file.name}: files must be between 1 byte and 50 MB`);return}
+      if(file.type&&file.type!=='application/octet-stream'&&file.type!==expectedType){toast(`${file.name}: the file type does not match its extension`);return}
+    }
+    const saveButton=form.querySelector('button[type="submit"],button:not([type])');
+    if(saveButton){saveButton.disabled=true;saveButton.textContent='Saving…'}
+    const uploadedFiles=[];
+    try{
+      for(const file of newFiles)uploadedFiles.push(await uploadResourceFile(file));
+      const updatedResource={
+        id:existing?.id||`resource-${crypto.randomUUID()}`,
+        title,
+        type:String(formData.get('type')||'Guide'),
+        duration:String(formData.get('duration')||'').trim(),
+        stage:String(formData.get('stage')||''),
+        description,
+        externalUrl,
+        files:[...currentFiles,...uploadedFiles],
+        updated:'Just now'
+      };
+      const previousDepartments=departments;
+      const resources=existing
+        ?(department.resources||[]).map(item=>String(item.id)===String(existing.id)?updatedResource:item)
+        :[...(department.resources||[]),updatedResource];
+      departments=departments.map(item=>item.name===department.name?{...item,resources}:item);
+      if(!await persistDatabaseChanges(()=>{departments=previousDepartments})){
+        await removeUnreferencedResourceFiles(uploadedFiles);
+        render();return
+      }
+      document.querySelector('#modal-root').innerHTML='';
+      render();
+      const removedFiles=resourceFilesOf(existing).filter(file=>removedIds.has(String(file.id)));
+      if(removedFiles.length)await removeUnreferencedResourceFiles(removedFiles);
+      toast(existing?'Resource updated':'Resource added to the department library');
+    }catch(error){
+      if(uploadedFiles.length)await removeUnreferencedResourceFiles(uploadedFiles);
+      toast(`Could not save this resource: ${error.message}`);
+    }finally{
+      const activeForm=document.querySelector('#department-resource-form');
+      const activeButton=activeForm?.querySelector('button[type="submit"],button:not([type])');
+      if(activeButton){activeButton.disabled=false;activeButton.textContent=existing?'Save resource':'Add resource'}
+    }
+    return
+  }
+  if(e.target.id==='learning-page-form'){
+    e.preventDefault();
+    if(role!=='admin'){toast('Administrator access is required');return}
+    const form=new FormData(e.target),department=departments.find(item=>item.name===managedDepartmentName);
+    if(!department){toast('Department not found');return}
+    const stageId=String(e.target.dataset.stageId||'');
+    const existing=normalizeLearningPathStages(department.learningStages).find(stage=>stage.id===stageId);
+    if(stageId&&!existing){toast('This learning page no longer exists');return}
+    const name=String(form.get('name')||'').trim(),detail=String(form.get('detail')||'').trim(),content=String(form.get('content')||'').trim();
+    if(!name){toast('Enter a title for this page');return}
+    if(!content){toast('Add content to this page before saving');return}
+    if(normalizeLearningPathStages(department.learningStages).some(stage=>stage.id!==existing?.id&&stage.name.toLocaleLowerCase()===name.toLocaleLowerCase())){toast('A learning page with this title already exists');return}
+    const savedStage={id:existing?.id||`stage-${crypto.randomUUID()}`,name,detail,content};
+    const stages=normalizeLearningPathStages(department.learningStages);
+    const nextStages=existing?stages.map(stage=>stage.id===existing.id?savedStage:stage):[...stages,savedStage];
+    if(!await persistDepartmentUpdate(managedDepartmentName,item=>({...item,learningStages:nextStages,resources:existing&&existing.name!==name?(item.resources||[]).map(resource=>resource.stage===existing.name?{...resource,stage:name}:resource):item.resources})))return;
+    document.querySelector('#modal-root').innerHTML='';
+    currentLearningStageId=savedStage.id;
+    render();
+    toast(existing?'Learning page updated':'Learning page added');
+    return
+  }
+  if(e.target.id==='department-delete-form'){
+    e.preventDefault();
+    if(role!=='admin'){toast('Administrator access is required');return}
+    if(departments.length<=1){toast('Keep at least one department');return}
+    const form=new FormData(e.target),name=String(e.target.dataset.department||''),destination=String(form.get('destination')||'');
+    const department=departments.find(item=>item.name===name),target=departments.find(item=>item.name===destination);
+    if(!department){toast('Department not found');return}
+    if(!target||target.name===name){toast('Choose another department for the existing content');return}
+    const previousDepartments=departments,previousDeletedDepartmentNames=deletedDepartmentNames,previousArticles=articles,previousPersonalGuides=personalGuides,previousActiveDepartment=activeDepartment;
+    const resourcePrefix=target.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'department';
+    const usedResourceIds=new Set((target.resources||[]).map(resource=>String(resource.id)));
+    let resourceNumber=1;
+    const transferredResources=(department.resources||[]).map(resource=>{
+      let id;
+      do{id=`${resourcePrefix}-${resourceNumber++}`}while(usedResourceIds.has(id));
+      usedResourceIds.add(id);
+      return {...resource,id};
+    });
+    departments=departments.filter(item=>item.name!==name).map(item=>item.name===destination?{...item,resources:[...(item.resources||[]),...transferredResources]}:item);
+    articles=articles.map(article=>departmentForArticle(article)===name?{...article,department:destination,updated:'Just now'}:article);
+    personalGuides=personalGuides.map(guide=>guide.department===name?{...guide,department:destination,updated:'Just now'}:guide);
+    if(defaultDepartments.some(item=>item.name===name)&&!deletedDepartmentNames.some(item=>item.toLowerCase()===name.toLowerCase()))deletedDepartmentNames=[...deletedDepartmentNames,name];
+    if(activeDepartment===name){
+      activeDepartment=destination;
+      try{localStorage.setItem('ens_department',JSON.stringify(activeDepartment))}
+      catch(error){
+        departments=previousDepartments;deletedDepartmentNames=previousDeletedDepartmentNames;articles=previousArticles;personalGuides=previousPersonalGuides;activeDepartment=previousActiveDepartment;
+        reportDatabaseError(error);return
+      }
+    }
+    const rollback=()=>{
+      departments=previousDepartments;deletedDepartmentNames=previousDeletedDepartmentNames;articles=previousArticles;personalGuides=previousPersonalGuides;activeDepartment=previousActiveDepartment;
+      try{
+        localStorage.setItem('ens_department_config',JSON.stringify(departmentConfigState()));
+        localStorage.setItem('ens_personal_guides',JSON.stringify(personalGuides));
+        localStorage.setItem('ens_department',JSON.stringify(activeDepartment));
+      }catch(error){console.error('[ENSight] Could not restore department data in browser storage',error)}
+    };
+    try{
+      localStorage.setItem('ens_department_config',JSON.stringify(departmentConfigState()));
+      localStorage.setItem('ens_personal_guides',JSON.stringify(personalGuides));
+    }catch(error){rollback();reportDatabaseError(error);return}
+    if(!await persistDatabaseChanges(rollback)){render();return}
+    document.querySelector('#modal-root').innerHTML='';
+    render();
+    toast(`Department deleted. Content moved to ${destination}.`);
+    return
+  }
   if(e.target.id==='department-admin-form'){
     e.preventDefault();
     if(role!=='admin'){toast('Administrator access is required');return}
     const form=new FormData(e.target);
-    const name=String(form.get('department')||'');
+    const isNew=e.target.dataset.newDepartment==='true';
+    const name=String(form.get('department')||'').trim();
     const department=departments.find(item=>item.name===name);
-    if(!department){toast('Could not find this department');return}
+    if(isNew&&departments.some(item=>item.name.toLowerCase()===name.toLowerCase())){toast('A department with that name already exists');return}
+    if(!isNew&&!department){toast('Could not find this department');return}
+    const focus=String(form.get('focus')||'').trim();
+    const overview=String(form.get('overview')||'').trim();
+    if(!name||!focus||!overview){toast('Enter a department name, focus, and overview');return}
     const splitLines=value=>String(value||'').split('\n').map(item=>item.trim()).filter(Boolean);
-    const resourceRows=[...e.target.querySelectorAll('[data-resource-row]')];
-    const emptyTitle=resourceRows.find(row=>!row.querySelector('[data-resource-title]').value.trim());
-    if(emptyTitle){toast('Add a title for every resource, or remove the empty row');emptyTitle.querySelector('[data-resource-title]').focus();return}
-    const resources=resourceRows.map((row,index)=>{
-      const title=row.querySelector('[data-resource-title]').value.trim();
-      const type=row.querySelector('[data-resource-type]').value;
-      const duration=row.querySelector('[data-resource-duration]').value.trim();
-      const stage=row.querySelector('[data-resource-stage]').value;
-      return {id:`${department.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')}-${index+1}`,title,type,duration:duration||'10 min',stage};
-    });
-    const previousDepartments=departments;
-    departments=departments.map(department=>department.name===name?{
-      ...department,
-      icon:String(form.get('icon')||department.icon).trim(),
-      focus:String(form.get('focus')||department.focus).trim(),
-      overview:String(form.get('overview')||department.overview).trim(),
+    const resources=department?.resources||[];
+    const previousDepartments=departments,previousDeletedDepartmentNames=deletedDepartmentNames;
+    const updatedDepartment={
+      ...(department||{}),
+      name,
+      icon:String(form.get('icon')||departmentIconChoices[0].symbol).trim(),
+      focus,
+      overview,
       responsibilities:splitLines(form.get('responsibilities')),
       environment:splitLines(form.get('environment')),
-      pages:splitLines(form.get('pages')),
       resources,
-    }:department);
-    localStorage.setItem('ens_department_config',JSON.stringify(departments));
-    if(!await persistDatabaseChanges(()=>{departments=previousDepartments})){render();return}
+    };
+    if(isNew)deletedDepartmentNames=deletedDepartmentNames.filter(deleted=>deleted.toLowerCase()!==name.toLowerCase());
+    departments=isNew?[...departments,updatedDepartment]:departments.map(item=>item.name===name?updatedDepartment:item);
+    try{localStorage.setItem('ens_department_config',JSON.stringify(departmentConfigState()))}
+    catch(error){departments=previousDepartments;deletedDepartmentNames=previousDeletedDepartmentNames;reportDatabaseError(error);return}
+    if(!await persistDatabaseChanges(()=>{
+      departments=previousDepartments;deletedDepartmentNames=previousDeletedDepartmentNames;
+      try{localStorage.setItem('ens_department_config',JSON.stringify(departmentConfigState()))}
+      catch(error){console.error('[ENSight] Could not restore department settings in browser storage',error)}
+    })){render();return}
     document.querySelector('#modal-root').innerHTML='';
     render();
-    toast(`${name} department content updated`);
+    toast(isNew?`${name} department added`:`${name} department content updated`);
     return
   }
   if(e.target.id==='personal-guide-form'){

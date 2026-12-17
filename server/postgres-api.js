@@ -9,6 +9,24 @@ const scrypt = promisify(scryptCallback);
 const sessionLifetimeMs = 8 * 60 * 60 * 1000;
 const loginWindowMs = 15 * 60 * 1000;
 const maxLoginAttempts = 10;
+const resourceFileMaxBytes = 50 * 1024 * 1024;
+const resourceFileTypes = {
+  '.pdf': 'application/pdf',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xls': 'application/vnd.ms-excel',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.ppt': 'application/vnd.ms-powerpoint',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+};
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -48,6 +66,41 @@ function readRequestBody(request) {
       } catch {
         reject(httpError(400, 'Request body must be valid JSON'));
       }
+    });
+    request.on('error', reject);
+  });
+}
+
+function readResourceFile(request) {
+  return new Promise((resolve, reject) => {
+    const contentLength = Number(request.headers['content-length']);
+    if (Number.isFinite(contentLength) && contentLength > resourceFileMaxBytes) {
+      request.resume();
+      reject(httpError(413, 'Files must be 50 MB or smaller'));
+      return;
+    }
+    const chunks = [];
+    let size = 0;
+    let tooLarge = false;
+    request.on('data', chunk => {
+      size += chunk.length;
+      if (size > resourceFileMaxBytes) {
+        tooLarge = true;
+        chunks.length = 0;
+        return;
+      }
+      if (!tooLarge) chunks.push(chunk);
+    });
+    request.on('end', () => {
+      if (tooLarge) {
+        reject(httpError(413, 'Files must be 50 MB or smaller'));
+        return;
+      }
+      if (!size) {
+        reject(httpError(400, 'Choose a file to upload'));
+        return;
+      }
+      resolve(Buffer.concat(chunks));
     });
     request.on('error', reject);
   });
@@ -198,6 +251,14 @@ async function createSchema(pool) {
       token_hash TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
       expires_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS resource_files(
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      size INTEGER NOT NULL CHECK(size > 0),
+      data BYTEA NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS auth_sessions_expiry_idx ON auth_sessions(expires_at);
@@ -449,8 +510,8 @@ async function updateDatabase(pool, value, { migration = false, role = 'admin' }
   await transaction(pool, async client => {
     if (migration && await metadata(client, 'browser_storage_migrated') === '1') return;
     if (role !== 'admin') {
-      if (value.articles !== undefined || value.categories !== undefined || value.usage !== undefined) {
-        throw httpError(403, 'Only administrators can change guides, categories, and usage');
+      if (value.articles !== undefined || value.categories !== undefined || value.usage !== undefined || value.departmentConfig !== undefined) {
+        throw httpError(403, 'Only administrators can change guides, categories, usage, and department resources');
       }
       if (value.requests !== undefined) {
         if (!Array.isArray(value.requests)) throw httpError(400, 'Requests must be a list');
@@ -469,13 +530,6 @@ async function updateDatabase(pool, value, { migration = false, role = 'admin' }
           throw httpError(400, 'Feedback must be a record');
         }
         for (const [id, entry] of Object.entries(value.feedback)) await upsertFeedback(client, id, entry);
-      }
-      if (value.departmentConfig !== undefined) {
-        await client.query(
-          `INSERT INTO app_metadata(key,value) VALUES('department_config',$1)
-           ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`,
-          [JSON.stringify(value.departmentConfig)],
-        );
       }
       return;
     }
@@ -655,6 +709,52 @@ export async function createPostgresApi() {
       }
 
       const user = await requireUser(request);
+      if (pathname === '/api/resource-files' && request.method === 'POST') {
+        ensureSameOrigin(request);
+        await requireAdmin(request);
+        const name = text(new URL(request.url || '/', 'http://localhost').searchParams.get('name'), 'File name', { required: true, max: 255 })
+          .replace(/[\\/\u0000-\u001f\u007f]/g, '_');
+        const extension = name.slice(name.lastIndexOf('.')).toLowerCase();
+        const fileType = resourceFileTypes[extension];
+        if (!fileType) throw httpError(415, 'Choose a PDF, Office document, image, or video file');
+        const receivedType = String(request.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        if (receivedType && receivedType !== fileType && receivedType !== 'application/octet-stream') {
+          throw httpError(415, 'The file type does not match its extension');
+        }
+        const data = await readResourceFile(request);
+        const id = randomUUID();
+        await pool.query(
+          'INSERT INTO resource_files(id,name,content_type,size,data) VALUES($1,$2,$3,$4,$5)',
+          [id, name, fileType, data.length, data],
+        );
+        jsonResponse(response, 201, { file: { id, name, type: fileType, size: data.length } });
+        return;
+      }
+      const resourceFileMatch = pathname.match(/^\/api\/resource-files\/([0-9a-f-]{36})$/i);
+      if (resourceFileMatch && request.method === 'GET') {
+        const result = await pool.query(
+          'SELECT name,content_type,size,data FROM resource_files WHERE id=$1',
+          [resourceFileMatch[1]],
+        );
+        if (!result.rowCount) throw httpError(404, 'Resource file not found');
+        const file = result.rows[0];
+        const inline = file.content_type === 'application/pdf' || file.content_type.startsWith('image/') || file.content_type.startsWith('video/');
+        response.statusCode = 200;
+        response.setHeader('Content-Type', file.content_type);
+        response.setHeader('Content-Length', file.size);
+        response.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+        response.setHeader('Cache-Control', 'private, no-store');
+        response.setHeader('X-Content-Type-Options', 'nosniff');
+        response.end(file.data);
+        return;
+      }
+      if (resourceFileMatch && request.method === 'DELETE') {
+        ensureSameOrigin(request);
+        await requireAdmin(request);
+        await pool.query('DELETE FROM resource_files WHERE id=$1', [resourceFileMatch[1]]);
+        jsonResponse(response, 200, { ok: true });
+        return;
+      }
       if (pathname === '/api/users' && request.method === 'GET') {
         await requireAdmin(request);
         const result = await pool.query('SELECT id,username,role,created_at FROM app_users ORDER BY username');

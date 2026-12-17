@@ -1,0 +1,75 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 1103 >>
+stream
+BT
+50 790 Td
+/F1 20 Tf
+(Service Desk ticket intake checklist) Tj
+0 -24 Td
+/F1 10 Tf
+(Demo document - follow your organisation approved procedures.) Tj
+0 -24 Td
+/F1 10 Tf
+() Tj
+0 -24 Td
+/F1 11 Tf
+(1. Identify the requester and confirm the approved contact method.) Tj
+0 -24 Td
+/F1 11 Tf
+(2. Record the affected device, service, location, and number of users.) Tj
+0 -24 Td
+/F1 11 Tf
+(3. Capture the exact error and when the issue began.) Tj
+0 -24 Td
+/F1 11 Tf
+(4. Ask what changed and whether work is blocked or a workaround exists.) Tj
+0 -24 Td
+/F1 11 Tf
+(5. Record checks already completed and the result of each check.) Tj
+0 -24 Td
+/F1 11 Tf
+(6. Apply the approved impact and urgency rules to set priority.) Tj
+0 -24 Td
+/F1 11 Tf
+(7. Assign the correct team and name the next owner.) Tj
+0 -24 Td
+/F1 11 Tf
+(8. Confirm the next action and when the requester will hear back.) Tj
+0 -24 Td
+/F1 10 Tf
+() Tj
+0 -24 Td
+/F1 10 Tf
+(Do not record passwords, MFA codes, or unnecessary personal information.) Tj
+0 -24 Td
+/F1 10 Tf
+(For suspected security incidents, use the designated urgent escalation path.) Tj
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000001396 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1466
+%%EOF
