@@ -1277,6 +1277,10 @@ function noticeHubPage(){
         <form class="form notice-compose" id="notice-form"><label>Title<input name="title" maxlength="160" required placeholder="e.g. Planned network maintenance"></label><label>Share with<select name="department"><option value="*">All departments</option>${departmentOptions.join('')}</select></label><label>Announcement<textarea name="body" rows="4" maxlength="2000" required placeholder="What is changing, when, and who is affected?"></textarea></label><button class="btn">Publish announcement</button></form>
       </details>
     </section>
+    <aside class="notice-community-banner" aria-label="The Notice Hub connects updates with team conversations">
+      <img src="/images/hero/south-africa/sandton-skyline.jpg" alt="Sandton skyline in Johannesburg, South Africa" loading="lazy">
+      <div class="notice-community-banner-copy"><span>BETTER CONNECTED, EVERY DAY</span><h2>Stay in the know.<br>Keep the conversation going.</h2><p>Announcements set the context — your team chat is right below.</p></div>
+    </aside>
     <section class="notice-panel notice-chat-panel" aria-labelledby="notice-chat-heading">
       <header class="notice-section-banner notice-chat-banner"><div><h2 id="notice-chat-heading">${esc(activeDepartment)} chat</h2><p>Ask a question, share a screenshot, or link a guide.</p></div><span class="notice-live-indicator">${LOCAL_DEMO_MODE?'Demo':'Live'}</span></header>
       <p class="notice-chat-intro">Visible to this department and participants from all departments. Do not share passwords or MFA codes.</p>
