@@ -40,7 +40,7 @@ const LOCAL_DEMO_ACCOUNTS=[
 ];
 let categories=[...defaultCategories],articles=[...seeds],usage={},requests=[],feedback={},analyticsData=null,page='Home',filter='All',query='',current=null,stepsDone=new Set(),editing=null,role=null,username='',accountUsers=[],navigationHistory=[];
 let savedGuideIds=[];
-let managedDepartmentName='',departmentAdminTab='details',resourceObjectUrls=[],resourceTypeFilter='All';
+let managedDepartmentName='',departmentAdminTab='details',resourceObjectUrls=[],learningPageObjectUrls=[],learningPageRenderToken=0,resourceTypeFilter='All';
 const stripDepartmentProgress=department=>{
   const {progress,...content}=department;
   return content
@@ -139,14 +139,14 @@ const defaultLearningPathStages=[
 const normalizeLearningPathStages=stages=>(Array.isArray(stages)?stages:defaultLearningPathStages)
   .filter(stage=>stage&&typeof stage.name==='string'&&stage.name.trim()).map((stage,index)=>{
     const name=stage.name.trim(),slug=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'page';
-    return {id:typeof stage.id==='string'&&stage.id.trim()?stage.id.trim():`stage-${slug}-${index+1}`,name,detail:typeof stage.detail==='string'?stage.detail.trim():'',content:typeof stage.content==='string'?stage.content:''}
+    return {id:typeof stage.id==='string'&&stage.id.trim()?stage.id.trim():`stage-${slug}-${index+1}`,name,detail:typeof stage.detail==='string'?stage.detail.trim():'',content:typeof stage.content==='string'?stage.content:'',files:Array.isArray(stage.files)?stage.files:[]}
   })
 departments=departments.map(department=>({...department,learningStages:normalizeLearningPathStages(department.learningStages)}));
 const seededDepartments=departments.map(stripDepartmentProgress);
 const defaultDepartments=seededDepartments;
-const DEPARTMENT_DEMO_DATA_VERSION=1;
+const DEPARTMENT_DEMO_DATA_VERSION=1,DEPARTMENT_CONFIG_VERSION=2;
 let deletedDepartmentNames=[];
-const departmentConfigState=()=>({departments,deletedDepartmentNames,demoDataVersion:DEPARTMENT_DEMO_DATA_VERSION});
+const departmentConfigState=()=>({departments,deletedDepartmentNames,demoDataVersion:DEPARTMENT_CONFIG_VERSION});
 function isUnchangedDefaultLearningPath(stages){
   const starterStages=normalizeLearningPathStages(defaultLearningPathStages);
   const savedStages=normalizeLearningPathStages(stages);
@@ -164,8 +164,27 @@ function isUnchangedLegacyItResource(resource){
   }[resource?.id];
   return Boolean(legacy&&resource.title===legacy[0]&&resource.type===legacy[1]&&resource.duration===legacy[2]&&resource.stage===legacy[3]&&!resource.description&&!resource.externalUrl&&!(Array.isArray(resource.files)&&resource.files.length))
 }
+function migrateLegacyLearningPageFiles(department){
+  const stages=normalizeLearningPathStages(department.learningStages),filesByStage=new Map(stages.map(stage=>[stage.name,[...stage.files]])),migratedResourceIds=new Set();
+  for(const resource of department.resources||[]){
+    const stage=stages.find(item=>item.name===resource.stage);
+    if(!stage||!/^Uploaded for the ".*" learning page\.$/.test(String(resource.description||''))||!Array.isArray(resource.files)||!resource.files.length)continue;
+    const stageFiles=filesByStage.get(stage.name);
+    for(const file of resource.files){
+      if(!stageFiles.some(existing=>String(existing.id)===String(file.id)))stageFiles.push(file)
+    }
+    migratedResourceIds.add(String(resource.id))
+  }
+  if(!migratedResourceIds.size)return department;
+  return {
+    ...department,
+    learningStages:stages.map(stage=>({...stage,files:filesByStage.get(stage.name)})),
+    resources:(department.resources||[]).filter(resource=>!migratedResourceIds.has(String(resource.id)))
+  }
+}
 function mergeDepartmentConfig(config){
   const shouldSeedServiceDeliveryDemoData=(Number(config?.demoDataVersion)||0)<DEPARTMENT_DEMO_DATA_VERSION;
+  const shouldMigrateLearningPageFiles=(Number(config?.demoDataVersion)||0)<DEPARTMENT_CONFIG_VERSION;
   const defaultNames=new Map(seededDepartments.map(department=>[department.name.toLowerCase(),department.name]));
   deletedDepartmentNames=[...new Set((Array.isArray(config?.deletedDepartmentNames)?config.deletedDepartmentNames:[])
     .map(name=>defaultNames.get(String(name).trim().toLowerCase()))
@@ -178,7 +197,7 @@ function mergeDepartmentConfig(config){
     configuredByName.set(name.toLowerCase(),{...department,learningStages:normalizeLearningPathStages(department.learningStages),name});
   }
   const deletedNames=new Set(deletedDepartmentNames.map(name=>name.toLowerCase()));
-  return [
+  const mergedDepartments=[
     ...seededDepartments.filter(department=>!deletedNames.has(department.name.toLowerCase())).map(department=>{
       const configured=configuredByName.get(department.name.toLowerCase());
       if(!configured)return department;
@@ -199,7 +218,8 @@ function mergeDepartmentConfig(config){
       return {...department,...configured,learningStages:normalizeLearningPathStages(configured.learningStages),name:department.name};
     }),
     ...[...configuredByName.entries()].filter(([name])=>!defaultNames.has(name)&&!deletedNames.has(name)).map(([,department])=>({...department,learningStages:normalizeLearningPathStages(department.learningStages)}))
-  ]
+  ];
+  return shouldMigrateLearningPageFiles?mergedDepartments.map(migrateLegacyLearningPageFiles):mergedDepartments
 }
 const departmentIconChoices=[
   {symbol:'◈',label:'Network'},
@@ -369,6 +389,11 @@ async function deleteResourceFile(fileId){
 function clearResourceObjectUrls(){
   for(const url of resourceObjectUrls)URL.revokeObjectURL(url);
   resourceObjectUrls=[]
+}
+function clearLearningPageObjectUrls(){
+  learningPageRenderToken++;
+  for(const url of learningPageObjectUrls)URL.revokeObjectURL(url);
+  learningPageObjectUrls=[]
 }
 function setAuthenticatedUser(user){
   role=user.role;username=user.username;
@@ -736,7 +761,7 @@ function learningContentMarkup(content){
 function learningPathPage(){
   const department=departmentData();
   const stages=normalizeLearningPathStages(department.learningStages);
-  return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PATH</div><h1>Learn how the <em>team works.</em></h1><p>Open a page to read its content. Topics can be explored in any order.</p></div><section class="learning-summary"><div><span>LEARNING PATH</span><b>${stages.length?'Choose a page below':'No pages added yet'}</b></div><button class="btn" data-page="Resources">View learning resources →</button></section><div class="learning-stages">${stages.map((stage,index)=>`<article class="learning-stage"><span class="stage-number">${String(index+1).padStart(2,'0')}</span><div><span class="stage-state">${stage.content.trim()?'Page content':'Content needed'}</span><h3>${esc(stage.name)}</h3><p>${esc(stage.detail)}</p></div><button class="text-action" data-action="open-stage" data-stage-id="${esc(stage.id)}">Open page →</button></article>`).join('')||'<p class="empty">No learning pages have been added for this department yet.</p>'}</div><div class="section-head learning-resources-heading"><div><div class="eyebrow">DEPARTMENT LEARNING RESOURCES</div><h2>Guides, tutorials and practice</h2></div><button class="text-action" data-page="Resources">Browse all resources →</button></div><div class="department-resource-grid">${(department.resources||[]).map(resource=>resourceCardMarkup(resource)).join('')||'<div class="empty">No learning resources have been added to this department yet.</div>'}</div>`;
+  return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PATH</div><h1>Learn how the <em>team works.</em></h1><p>Open a page to read its content. Topics can be explored in any order.</p></div><section class="learning-summary"><div><span>LEARNING PATH</span><b>${stages.length?'Choose a page below':'No pages added yet'}</b></div><button class="btn" data-page="Resources">View learning resources →</button></section><div class="learning-stages">${stages.map((stage,index)=>`<article class="learning-stage"><span class="stage-number">${String(index+1).padStart(2,'0')}</span><div><span class="stage-state">${stage.content.trim()?'Page content':'Content needed'}</span><h3>${esc(stage.name)}</h3><p>${esc(stage.detail)}</p></div><button class="text-action" data-action="open-stage" data-stage-id="${esc(stage.id)}">Open page →</button></article>`).join('')||'<p class="empty">No learning pages have been added for this department yet.</p>'}</div><div class="section-head learning-resources-heading"><div><div class="eyebrow">DEPARTMENT LEARNING RESOURCES</div><h2>Guides, tutorials and practice</h2></div></div><div class="department-resource-grid">${(department.resources||[]).map(resource=>resourceCardMarkup(resource)).join('')||'<div class="empty">No learning resources have been added to this department yet.</div>'}</div>`;
 }
 function learningStagePage(){
   const department=departmentData(),stages=normalizeLearningPathStages(department.learningStages);
@@ -744,7 +769,7 @@ function learningStagePage(){
   if(!stage)return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PAGE</div><h1>Page not found</h1><p>This learning page may have been removed.</p><button class="btn" data-page="LearningPath">Back to learning pages</button></div>`;
   const index=stages.findIndex(item=>item.id===stage.id);
   const resources=(department.resources||[]).filter(resource=>resource.stage===stage.name);
-  return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PAGE ${index+1} OF ${stages.length}</div><h1>${esc(stage.name)}</h1>${stage.detail?`<p>${esc(stage.detail)}</p>`:''}</div><article class="learning-page-body">${learningContentMarkup(stage.content)||'<p class="empty">This page does not have any content yet.</p>'}</article><section class="learning-page-resources"><div class="section-head"><div><div class="eyebrow">PAGE RESOURCES</div><h2>Resources for ${esc(stage.name)}</h2></div><button class="text-action" data-page="Resources">Browse all resources →</button></div><div class="department-resource-grid">${resources.map(resource=>resourceCardMarkup(resource)).join('')||'<p class="empty">No resources are assigned to this page yet.</p>'}</div></section><div class="learning-page-actions"><button class="btn outline" data-page="LearningPath">Back to learning path</button>${role==='admin'?`<button class="btn" data-action="edit-learning-page" data-stage-id="${esc(stage.id)}">Edit this page</button>`:''}</div>`;
+  return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PAGE ${index+1} OF ${stages.length}</div><h1>${esc(stage.name)}</h1>${stage.detail?`<p>${esc(stage.detail)}</p>`:''}</div><article class="learning-page-body ${stage.files.length?'learning-page-body-with-files':''}">${learningContentMarkup(stage.content)||'<p class="empty">This page does not have any content yet.</p>'}${stage.files.length?'<section class="learning-page-attached-files" id="learning-page-attachments" aria-label="Files attached to this page"><div class="learning-page-attachments-heading"><span class="eyebrow">PAGE CONTENT</span><h2>Files attached to this page</h2></div><p class="empty">Loading attached files…</p></section>':''}</article>${resources.length?`<section class="learning-page-resources"><div class="section-head"><div><div class="eyebrow">PAGE RESOURCES</div><h2>Resources for ${esc(stage.name)}</h2></div></div><div class="department-resource-grid">${resources.map(resource=>resourceCardMarkup(resource)).join('')}</div></section>`:''}<div class="learning-page-actions"><button class="btn outline" data-page="LearningPath">Back to learning path</button><button class="btn outline" data-page="Resources">Browse all resources →</button>${role==='admin'?`<button class="btn" data-action="edit-learning-page" data-stage-id="${esc(stage.id)}">Edit this page</button>`:''}</div>`;
 }
 function workspacePage(){
   const savedGuides=savedArticles();
@@ -1151,8 +1176,29 @@ function updateQueueUnreadCount(){
   badge.closest('.nav')?.setAttribute('aria-label',count?`Guide review, ${count} unread guide ${count===1?'suggestion':'suggestions'}`:'Guide review');
 }
 let renderedViewKey='';
+let learningPageActionsDockFrame=0;
+function updateLearningPageActionsDock(){
+  const actions=document.querySelector('.learning-page-actions');
+  const footer=document.querySelector('.main footer');
+  if(!actions||!footer)return;
+  const baseBottom=parseFloat(getComputedStyle(actions).getPropertyValue('--learning-page-actions-base-bottom'))||12;
+  const footerTop=footer.getBoundingClientRect().top;
+  const maxBottom=Math.max(baseBottom,window.innerHeight-actions.getBoundingClientRect().height-8);
+  const footerClearance=window.innerHeight-footerTop+32;
+  actions.style.setProperty('--learning-page-actions-bottom',`${Math.min(maxBottom,Math.max(baseBottom,footerClearance))}px`)
+}
+function scheduleLearningPageActionsDockUpdate(){
+  if(learningPageActionsDockFrame)return;
+  learningPageActionsDockFrame=requestAnimationFrame(()=>{
+    learningPageActionsDockFrame=0;
+    updateLearningPageActionsDock()
+  })
+}
+window.addEventListener('scroll',scheduleLearningPageActionsDockUpdate,{passive:true});
+window.addEventListener('resize',scheduleLearningPageActionsDockUpdate);
 function render(){
   clearResourceObjectUrls();
+  clearLearningPageObjectUrls();
   applyDarkModePreference();
   if(!role){
     renderedViewKey='login';
@@ -1218,7 +1264,9 @@ function render(){
       section.style.setProperty('--view-delay',`${Math.min(index*90,450)}ms`);
     });
   }
+  if(page==='LearningStage'&&!current)renderLearningPageAttachments();
   document.querySelector('#profile-menu')?.remove()
+  updateLearningPageActionsDock()
 }
 function toast(msg){let el=document.createElement('div');el.className='toast';el.textContent=msg;document.body.append(el);setTimeout(()=>{el.classList.add('toast-exit');setTimeout(()=>el.remove(),320)},2080)}
 function openModal(type,a){
@@ -1280,7 +1328,8 @@ function openModal(type,a){
   }
   else if(type==='learning-page'){
     const stage=a||null;
-    body=`<div class="modal-head"><h2>${stage?'Edit':'Add'} learning page</h2><button class="close" data-close>×</button></div><p class="page-intro">Create a page for ${esc(managedDepartmentName)}. Add the page text below; it will be available from the department learning path.</p><form class="form learning-page-editor" id="learning-page-form" data-stage-id="${esc(stage?.id||'')}"><label>Page title<input name="name" required maxlength="160" value="${esc(stage?.name||'')}" placeholder="e.g. Network fundamentals"></label><label>Short summary<textarea name="detail" rows="2" maxlength="500" placeholder="What will learners understand after reading this page?">${esc(stage?.detail||'')}</textarea></label><label>Page content<textarea name="content" required rows="16" placeholder="# Getting started&#10;&#10;Write the page content here. Separate paragraphs with a blank line.&#10;&#10;## Before you begin&#10;&#10;- List important points as bullets&#10;- Add the next step">${esc(stage?.content||'')}</textarea><small>Use blank lines between paragraphs. Start a line with #, ##, or ### for a heading, or - for a bullet.</small></label><div class="category-form-actions"><button type="button" class="btn outline" data-close>Cancel</button><button class="btn">${stage?'Save page':'Add page'}</button></div></form>`;
+    const stageFiles=Array.isArray(stage?.files)?stage.files:[];
+    body=`<div class="modal-head"><h2>${stage?'Edit':'Add'} learning page</h2><button class="close" data-close>×</button></div><p class="page-intro">Create a page for ${esc(managedDepartmentName)}. Write the page and attach supporting files in its main content area.</p><form class="form learning-page-editor" id="learning-page-form" data-stage-id="${esc(stage?.id||'')}"><label>Page title<input name="name" required maxlength="160" value="${esc(stage?.name||'')}" placeholder="e.g. Network fundamentals"></label><label>Short summary<textarea name="detail" rows="2" maxlength="500" placeholder="What will learners understand after reading this page?">${esc(stage?.detail||'')}</textarea></label><section class="learning-page-content-editor"><label>Page content<textarea name="content" required rows="16" placeholder="# Getting started&#10;&#10;Write the page content here. Separate paragraphs with a blank line.&#10;&#10;## Before you begin&#10;&#10;- List important points as bullets&#10;- Add the next step">${esc(stage?.content||'')}</textarea><small>Use blank lines between paragraphs. Start a line with #, ##, or ### for a heading, or - for a bullet.</small></label>${stageFiles.length?`<fieldset class="resource-existing-files"><legend>Files already in this page</legend>${stageFiles.map(file=>`<label class="resource-remove-file"><input type="checkbox" name="removePageFile" value="${esc(file.id)}"><span><b>${esc(file.name)}</b><small>${formatFileSize(file.size)} · Remove from this page</small></span><b>Remove</b></label>`).join('')}</fieldset>`:''}<label class="resource-upload-field learning-page-upload-field">Add files to the page content<input name="attachments" type="file" accept="${resourceFileAccept}" multiple><small>PDF, Word, Excel, PowerPoint, images, and videos. Up to 15 files per page, 50 MB each and 100 MB total.</small></label><p class="resource-form-hint">These files appear inside the page’s main content box, not in the department Resources library. PDFs, DOCX files, images, and videos preview inline; legacy DOC, Excel, and PowerPoint files can be downloaded.</p></section><div class="category-form-actions"><button type="button" class="btn outline" data-close>Cancel</button><button class="btn">${stage?'Save page':'Add page'}</button></div></form>`;
   }
   else if(type==='learning-page-delete'){
     const stage=a||{};
@@ -1374,6 +1423,68 @@ function resourceFileType(file){
   const extension=String(file.name||'').split('.').pop().toLowerCase();
   return file.type||resourceFileMimeTypes[extension]||'application/octet-stream';
 }
+async function renderLearningPageAttachments(){
+  const container=document.querySelector('#learning-page-attachments');
+  if(!container)return;
+  const stage=normalizeLearningPathStages(departmentData().learningStages).find(item=>item.id===currentLearningStageId);
+  if(!stage?.files.length)return;
+  const renderToken=learningPageRenderToken,previews=[],wordDocuments=[];
+  try{
+    for(let index=0;index<stage.files.length;index++){
+      const file=stage.files[index];
+      const url=await loadResourceFile(file);
+      if(renderToken!==learningPageRenderToken){URL.revokeObjectURL(url);return}
+      learningPageObjectUrls.push(url);
+      const type=resourceFileType(file),name=esc(file.name),extension=String(file.name||'').split('.').pop().toLowerCase();
+      if(type==='application/pdf'){
+        previews.push(`<section class="learning-page-file-preview"><h3>${name}</h3><iframe title="${name}" src="${url}" loading="lazy"></iframe><a class="resource-download" href="${url}" target="_blank" rel="noopener">Open PDF in a new tab ↗</a></section>`);
+      }else if(type.startsWith('image/')){
+        previews.push(`<figure class="learning-page-file-preview learning-page-image-preview"><img src="${url}" alt="${name}"><figcaption><a class="resource-download" href="${url}" download="${name}">Download image</a></figcaption></figure>`);
+      }else if(type.startsWith('video/')){
+        previews.push(`<section class="learning-page-file-preview"><h3>${name}</h3><video controls preload="metadata" src="${url}">Your browser cannot play this video. <a href="${url}" download="${name}">Download video</a></video></section>`);
+      }else if(extension==='docx'){
+        const response=await fetch(url);
+        if(!response.ok)throw new Error(`Could not read ${file.name} for preview`);
+        wordDocuments.push({index,data:await response.arrayBuffer()});
+        previews.push(`<section class="learning-page-file-preview learning-page-word-preview"><h3>${name}</h3><div class="learning-page-docx-preview" data-docx-preview="${index}" role="document" aria-label="Preview of ${name}"></div><a class="resource-download" href="${url}" download="${name}">Download original document ↓</a></section>`);
+      }else{
+        previews.push(`<a class="resource-attachment-link learning-page-file-download" href="${url}" download="${name}"><span aria-hidden="true">▤</span><span><b>${name}</b><small>${formatFileSize(file.size)} · Download or open in its app</small></span><span>↓</span></a>`);
+      }
+    }
+    if(renderToken!==learningPageRenderToken)return;
+    container.innerHTML=`<div class="learning-page-file-list">${previews.join('')}</div>`;
+    for(const preview of container.querySelectorAll('.learning-page-file-preview')){
+      const title=preview.querySelector('h3')?.textContent||preview.querySelector('img')?.alt||'Attachment preview';
+      const heading=document.createElement('h3');
+      heading.textContent=title;
+      preview.querySelector('h3')?.remove();
+      const toolbar=document.createElement('div');
+      toolbar.className='learning-page-preview-toolbar';
+      const button=document.createElement('button');
+      button.type='button';
+      button.className='learning-page-preview-toggle';
+      button.dataset.action='toggle-learning-page-preview';
+      button.textContent='Enlarge';
+      button.setAttribute('aria-expanded','false');
+      toolbar.append(heading,button);
+      preview.prepend(toolbar);
+    }
+    if(wordDocuments.length){
+      const {renderAsync}=await import('docx-preview');
+      for(const wordDocument of wordDocuments){
+        if(renderToken!==learningPageRenderToken)return;
+        const target=container.querySelector(`[data-docx-preview="${wordDocument.index}"]`);
+        if(target)await renderAsync(wordDocument.data,target,target,{useBase64URL:true});
+      }
+    }
+  }catch(error){
+    if(renderToken!==learningPageRenderToken)return;
+    for(const url of learningPageObjectUrls)URL.revokeObjectURL(url);
+    learningPageObjectUrls=[];
+    container.innerHTML=`<p class="resource-viewer-error" role="alert">Could not load this page’s attachments: ${esc(error.message)}</p>`;
+    toast(`Could not load learning page attachments: ${error.message}`);
+  }
+}
 async function openResourceViewer(resource,departmentName=activeDepartment){
   clearResourceObjectUrls();
   openModal('resource-viewer',resource);
@@ -1424,7 +1535,10 @@ async function openResourceViewer(resource,departmentName=activeDepartment){
   }
 }
 function referencedResourceFileIds(){
-  return new Set(departments.flatMap(department=>(department.resources||[]).flatMap(resource=>resourceFilesOf(resource).map(file=>String(file.id)))));
+  return new Set(departments.flatMap(department=>[
+    ...(department.resources||[]).flatMap(resource=>resourceFilesOf(resource).map(file=>String(file.id))),
+    ...normalizeLearningPathStages(department.learningStages).flatMap(stage=>stage.files.map(file=>String(file.id)))
+  ]));
 }
 async function removeUnreferencedResourceFiles(files){
   const referenced=referencedResourceFileIds(),unused=files.filter(file=>file.id&&!referenced.has(String(file.id)));
@@ -1432,7 +1546,7 @@ async function removeUnreferencedResourceFiles(files){
   const failures=results.filter(result=>result.status==='rejected');
   if(failures.length){
     console.error('[ENSight] Could not remove all unreferenced resource files',failures.map(result=>result.reason));
-    toast('Resource saved, but one or more old attachments could not be removed.');
+    toast('One or more unused attachment files could not be removed.');
   }
 }
 function openReviewDeleteConfirmation(request,publishedGuide){
@@ -1440,9 +1554,36 @@ function openReviewDeleteConfirmation(request,publishedGuide){
   document.querySelector('#modal-root').innerHTML=`<div class="modal-back"><section class="modal review-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="review-delete-title" aria-describedby="review-delete-description"><div class="review-confirm-top"><span class="review-confirm-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-.8 13H6.8L6 7m4 4v5m4-5v5"/></svg></span><button class="close" type="button" aria-label="Close dialog" data-close>×</button></div><div class="review-confirm-copy"><span class="eyebrow">GUIDE REVIEW</span><h2 id="review-delete-title">${removesGuide?'Delete this guide?':'Delete this review?'}</h2><p id="review-delete-description"><b>${esc(request.title)}</b> ${removesGuide?'and its published guide will be permanently deleted.':'will be permanently removed from review history.'} This cannot be undone.</p></div><div class="review-confirm-actions"><button class="btn queue-deny" type="button" data-close data-review-delete-cancel>Cancel</button><button class="btn queue-delete" type="button" data-review-delete-confirm="${esc(request.id)}" data-published-guide-id="${esc(publishedGuide?.id||'')}">${removesGuide?'Delete review and guide':'Delete review'}</button></div></section></div>`;
   document.querySelector('[data-review-delete-cancel]')?.focus()
 }
+const learningPagePreviewPlaceholders=new WeakMap();
 document.addEventListener('click',async e=>{
   const t=e.target.closest('button,[data-page]');
   if(!t)return;
+  if(t.dataset.action==='toggle-learning-page-preview'){
+    const preview=t.closest('.learning-page-file-preview');
+    if(!preview)return;
+    const expanded=preview.classList.toggle('is-expanded');
+    document.body.classList.toggle('learning-page-preview-expanded',expanded);
+    t.textContent=expanded?'Close full page':'Enlarge';
+    t.setAttribute('aria-expanded',String(expanded));
+    if(expanded){
+      const placeholder=document.createComment('');
+      preview.before(placeholder);
+      learningPagePreviewPlaceholders.set(preview,placeholder);
+      document.body.append(preview);
+      preview.setAttribute('role','dialog');
+      preview.setAttribute('aria-modal','true');
+      preview.setAttribute('aria-label',`Full-page preview: ${preview.querySelector('.learning-page-preview-toolbar h3')?.textContent||'attachment'}`);
+    }else{
+      const placeholder=learningPagePreviewPlaceholders.get(preview);
+      if(placeholder?.parentNode)placeholder.replaceWith(preview);
+      learningPagePreviewPlaceholders.delete(preview);
+      preview.removeAttribute('role');
+      preview.removeAttribute('aria-modal');
+      preview.removeAttribute('aria-label');
+    }
+    t.focus();
+    return
+  }
   if(t.dataset.learningPageHandle&&suppressLearningPageHandleClick){e.preventDefault();e.stopImmediatePropagation();suppressLearningPageHandleClick=false;return}
   if(t.dataset.departmentAdminTab){
     if(role!=='admin'){toast('Administrator access is required');return}
@@ -1484,7 +1625,9 @@ document.addEventListener('click',async e=>{
     if(!removedStage){toast('Learning page not found');return}
     if(!await persistDepartmentUpdate(managedDepartmentName,item=>({...item,learningStages:stages.filter(stage=>stage.id!==removedStage.id),resources:(item.resources||[]).map(resource=>resource.stage===removedStage.name?{...resource,stage:''}:resource)})))return;
     document.querySelector('#modal-root').innerHTML='';
-    render();toast('Learning page deleted');return
+    render();toast('Learning page deleted');
+    if(removedStage.files.length)await removeUnreferencedResourceFiles(removedStage.files);
+    return
   }
   if(t.dataset.action==='edit-department-resource'){
     if(role!=='admin'){toast('Administrator access is required');return}
@@ -1810,6 +1953,14 @@ document.addEventListener('pointercancel',()=>{
   clearLearningPageDragState()
 });
 document.addEventListener('keydown',async e=>{
+  if(e.key==='Escape'){
+    const preview=document.querySelector('.learning-page-file-preview.is-expanded');
+    if(preview){
+      e.preventDefault();
+      preview.querySelector('[data-action="toggle-learning-page-preview"]')?.click();
+      return
+    }
+  }
   const handle=e.target instanceof Element?e.target.closest('[data-learning-page-handle]'):null;
   if(!handle||role!=='admin'||!['ArrowUp','ArrowDown'].includes(e.key))return;
   e.preventDefault();
@@ -1938,23 +2089,48 @@ document.addEventListener('submit',async e=>{
   if(e.target.id==='learning-page-form'){
     e.preventDefault();
     if(role!=='admin'){toast('Administrator access is required');return}
-    const form=new FormData(e.target),department=departments.find(item=>item.name===managedDepartmentName);
+    const pageForm=e.target,form=new FormData(pageForm),department=departments.find(item=>item.name===managedDepartmentName);
     if(!department){toast('Department not found');return}
-    const stageId=String(e.target.dataset.stageId||'');
+    const stageId=String(pageForm.dataset.stageId||'');
     const existing=normalizeLearningPathStages(department.learningStages).find(stage=>stage.id===stageId);
     if(stageId&&!existing){toast('This learning page no longer exists');return}
     const name=String(form.get('name')||'').trim(),detail=String(form.get('detail')||'').trim(),content=String(form.get('content')||'').trim();
     if(!name){toast('Enter a title for this page');return}
     if(!content){toast('Add content to this page before saving');return}
     if(normalizeLearningPathStages(department.learningStages).some(stage=>stage.id!==existing?.id&&stage.name.toLocaleLowerCase()===name.toLocaleLowerCase())){toast('A learning page with this title already exists');return}
-    const savedStage={id:existing?.id||`stage-${crypto.randomUUID()}`,name,detail,content};
+    const newFiles=Array.from(pageForm.querySelector('input[name="attachments"]')?.files||[]);
+    const removedFileIds=new Set(form.getAll('removePageFile').map(String));
+    const retainedFiles=(existing?.files||[]).filter(file=>!removedFileIds.has(String(file.id)));
+    if(retainedFiles.length+newFiles.length>resourceMaxFiles){toast(`A learning page can have up to ${resourceMaxFiles} files`);return}
+    if(retainedFiles.reduce((total,file)=>total+(Number(file.size)||0),0)+newFiles.reduce((total,file)=>total+file.size,0)>resourceTotalMaxBytes){toast('Files on one learning page must total 100 MB or less');return}
+    const savedStage={id:existing?.id||`stage-${crypto.randomUUID()}`,name,detail,content,files:retainedFiles};
     const stages=normalizeLearningPathStages(department.learningStages);
     const nextStages=existing?stages.map(stage=>stage.id===existing.id?savedStage:stage):[...stages,savedStage];
-    if(!await persistDepartmentUpdate(managedDepartmentName,item=>({...item,learningStages:nextStages,resources:existing&&existing.name!==name?(item.resources||[]).map(resource=>resource.stage===existing.name?{...resource,stage:name}:resource):item.resources})))return;
-    document.querySelector('#modal-root').innerHTML='';
-    currentLearningStageId=savedStage.id;
-    render();
-    toast(existing?'Learning page updated':'Learning page added');
+    const saveButton=e.submitter||pageForm.querySelector('button[type="submit"],button:not([type])');
+    if(saveButton){saveButton.disabled=true;saveButton.textContent=newFiles.length?`Uploading ${newFiles.length} file${newFiles.length===1?'':'s'}…`:'Saving…'}
+    const uploadedFiles=[];
+    try{
+      for(const file of newFiles)uploadedFiles.push(await uploadResourceFile(file));
+      savedStage.files=[...retainedFiles,...uploadedFiles];
+      const currentResources=(department.resources||[]).map(resource=>existing&&existing.name!==name&&resource.stage===existing.name?{...resource,stage:name}:resource);
+      const previousDepartments=departments;
+      departments=departments.map(item=>item.name===department.name?{...item,learningStages:nextStages,resources:currentResources}:item);
+      if(!await persistDatabaseChanges(()=>{departments=previousDepartments})){
+        if(uploadedFiles.length)await removeUnreferencedResourceFiles(uploadedFiles);
+        return
+      }
+      document.querySelector('#modal-root').innerHTML='';
+      currentLearningStageId=savedStage.id;
+      render();
+      toast(uploadedFiles.length?`${existing?'Learning page updated':'Learning page added'} with ${uploadedFiles.length} file${uploadedFiles.length===1?'':'s'}`:existing?'Learning page updated':'Learning page added');
+      const removedFiles=(existing?.files||[]).filter(file=>removedFileIds.has(String(file.id)));
+      if(removedFiles.length)await removeUnreferencedResourceFiles(removedFiles);
+    }catch(error){
+      if(uploadedFiles.length)await removeUnreferencedResourceFiles(uploadedFiles);
+      toast(`Could not save this learning page: ${error.message}`);
+    }finally{
+      if(saveButton?.isConnected){saveButton.disabled=false;saveButton.textContent=existing?'Save page':'Add page'}
+    }
     return
   }
   if(e.target.id==='department-delete-form'){

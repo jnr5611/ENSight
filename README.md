@@ -15,16 +15,16 @@ The app has two runtime modes:
 | Department Space | Presents a department’s overview, responsibilities, tools and environment, learning resources, and pages. |
 | Knowledge Hub | Acts as the department’s knowledge home, with search, recommended guides, topic categories, learning paths, and an entry to the Reference Assistant. |
 | Department Resources | Gives each department a browsable resource library in the Knowledge Hub for guides, work documents, PDFs, images, and videos. PDFs, images, and videos preview in the app; Word, Excel, and PowerPoint files can be downloaded or opened in their desktop apps. |
-| Learning Paths | Reached from the Knowledge Hub; each topic opens a full department learning page with formatted text and linked resources. |
+| Learning Paths | Reached from the Knowledge Hub; each topic opens a full department learning page with formatted text, inline PDF/image/video and Word (.docx) previews, expandable full-page previews, and download links for other Office documents. |
 | Reference Assistant | Searches the published ENSight guide collection for relevant help. It does not send queries to an external AI service. |
 | My Learning Workspace | Provides personal drafts, saved guide shortcuts, and collections. Drafts and saved references are stored in this browser under the signed-in username; they do not sync across devices. |
 | Guide suggestions | Lets employees submit guide ideas for administrator review before publication. Suggestions are not sent to an external ticketing system. |
-| Administration | Lets administrators create, edit, and archive guides; manage categories; and manage each department in one workspace with tabs for department details and resources. In Department details, administrators can add, edit, reorder, and delete learning pages, with a title, summary, and content. Drag pages by the handle to reorder them; keyboard users can focus a handle and press the up/down arrow keys. Page content supports paragraphs, headings (`#`, `##`, `###`), and bullet lists (`-`). Each resource can include a description, a link, and up to 15 uploaded files, and can be assigned to a learning page. Deleting a department moves its guides, learning resources, and personal drafts to another department. |
+| Administration | Lets administrators create, edit, and archive guides; manage categories; and manage each department in one workspace with tabs for department details and resources. In Department details, administrators can add, edit, reorder, and delete learning pages, with a title, summary, and content. The page editor uploads videos, PDFs, Office documents, and images into the page’s main content box, separately from the department resource library. Word (.docx) files preview on the page; other Office formats remain downloadable. Drag pages by the handle to reorder them; keyboard users can focus a handle and press the up/down arrow keys. Page content supports paragraphs, headings (`#`, `##`, `###`), and bullet lists (`-`). Each department resource can include a description, a link, and up to 15 uploaded files, and can be assigned to a learning page. Deleting a department moves its guides, learning resources, and personal drafts to another department. |
 | Guide Review | Lets administrators review, approve, or decline submitted guide suggestions. |
 | Analytics | Reports guide adoption, all-time opens, department and category comparisons, feedback, requests, and guide-level details. Reports can be exported as CSV. |
 | Settings | Offers the weekly digest, compact guide cards, global dark mode, and interface animation preferences. |
 
-Resource uploads support PDF, Word, Excel, and PowerPoint documents, PNG/JPG/WebP/GIF images, and MP4/WebM/MOV video. Each file is limited to 50 MB, with a 100 MB total per resource. Local demo files are stored in browser IndexedDB; PostgreSQL mode stores files in the database. Learning resources are managed as department content; they are not completion-tracked courses. The demo does not set or record learning progress. Guide-open analytics are all-time counts and do not include dated open events, so the app does not present them as time-series trends.
+Resource and learning-page uploads support PDF, Word, Excel, and PowerPoint documents, PNG/JPG/WebP/GIF images, and MP4/WebM/MOV video. Each file is limited to 50 MB, with a 100 MB total per page or resource. Local demo files are stored in browser IndexedDB; PostgreSQL mode stores files in the database. Page attachments are shown inline in the learning page’s main content box, with an option to enlarge previews to full page. PDF, DOCX, image, and video files preview in the app; other Office formats remain downloadable. Department resources remain separate. Learning resources are managed as department content; they are not completion-tracked courses. The demo does not set or record learning progress. Guide-open analytics are all-time counts and do not include dated open events, so the app does not present them as time-series trends.
 
 ## Accounts and roles
 
@@ -71,7 +71,7 @@ The development and preview scripts use port `3000` with `--strictPort`. If the 
 ### Local demo behavior
 
 - No PostgreSQL connection or real account authentication is used.
-- App updates and resource details are saved to local storage; uploaded resource files are stored in browser IndexedDB.
+- App updates and resource details are saved to local storage; uploaded page and resource files are stored in browser IndexedDB.
 - Clearing that browser’s site data removes its locally saved demo state.
 - Employee demo accounts cannot switch away from their assigned department.
 - Learning progress is not set or tracked.
