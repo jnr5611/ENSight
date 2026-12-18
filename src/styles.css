@@ -800,12 +800,17 @@ body.login-mode .login-top img{display:block;width:64px;height:42px;object-fit:c
 body.login-mode .login-top span{color:#D8D8D8}
 body.login-mode .ens-word{font-family:Outfit,sans-serif}
 body.login-mode .ens-word .ens-highlight{color:#EEDD00}
+body.login-mode .login-center{max-width:520px}
+body.login-mode .ens-word{line-height:1.08;letter-spacing:-.045em;overflow:visible}
+body.login-mode .login-product-name{max-width:460px;margin-top:16px;color:#f1f1ef;font-size:clamp(18px,2vw,26px);font-weight:500;line-height:1.35;letter-spacing:-.02em;text-wrap:balance}
+body.login-mode .yellow-rule{margin:21px 0}
 body.login-mode .yellow-rule{background:#EEDD00}
 body.login-mode .login-form>label{font-family:Outfit,sans-serif;color:#D8D8D8}
 body.login-mode .login-form input:focus{border-color:#EEDD00;outline:2px solid #EEDD0040}
 body.login-mode .login-form .microsoft-btn{border-color:#EEDD00;background:#EEDD00;color:#050505;font-family:Outfit,sans-serif}
 body.login-mode .login-form .microsoft-btn:hover{border-color:#EEDD00;background:#EEDD00}
 @media(max-width:760px){body.login-mode .login-screen{grid-template-columns:1fr;grid-template-rows:minmax(190px,35vh) 1fr}}
+@media(max-width:760px){body.login-mode .login-product-name{max-width:100%;margin-top:11px;font-size:17px;line-height:1.35}body.login-mode .yellow-rule{margin:14px 0}}
 body.app-mode{--ens-select-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%236e6e73' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5'/%3E%3C/svg%3E")}
 body.app-mode select{-webkit-appearance:none;appearance:none}
 body.app-mode .form select,body.app-mode .queue-actions select,body.app-mode .account-create-form select{padding-right:40px;background-image:var(--ens-select-chevron);background-position:calc(100% - 15px) center;background-repeat:no-repeat;background-size:12px 8px}
