@@ -202,6 +202,9 @@ async function createSchema(pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE guides ADD COLUMN IF NOT EXISTS department TEXT NOT NULL DEFAULT 'IT Service Delivery';
+    ALTER TABLE guides ADD COLUMN IF NOT EXISTS is_sop BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE guides ADD COLUMN IF NOT EXISTS sop_review_required BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE guides ADD COLUMN IF NOT EXISTS sop_review_reason TEXT NOT NULL DEFAULT '';
     CREATE TABLE IF NOT EXISTS guide_usage(
       guide_id TEXT PRIMARY KEY REFERENCES guides(id) ON DELETE CASCADE,
       opens INTEGER NOT NULL DEFAULT 0 CHECK(opens >= 0),
@@ -261,7 +264,59 @@ async function createSchema(pool) {
       data BYTEA NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    CREATE TABLE IF NOT EXISTS sop_versions(
+      id TEXT PRIMARY KEY,
+      guide_id TEXT NOT NULL REFERENCES guides(id) ON DELETE CASCADE,
+      version INTEGER NOT NULL CHECK(version > 0),
+      snapshot_json JSONB NOT NULL,
+      change_summary TEXT NOT NULL DEFAULT '',
+      changed_by TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(guide_id,version)
+    );
+    CREATE TABLE IF NOT EXISTS sop_reviews(
+      id TEXT PRIMARY KEY,
+      guide_id TEXT NOT NULL REFERENCES guides(id) ON DELETE CASCADE,
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'Open' CHECK(status IN ('Open','Reviewed')),
+      requested_by TEXT NOT NULL DEFAULT '',
+      reviewed_by TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      reviewed_at TIMESTAMPTZ
+    );
+    CREATE TABLE IF NOT EXISTS notices(
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      department TEXT NOT NULL DEFAULT '*',
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS notice_messages(
+      id TEXT PRIMARY KEY,
+      message TEXT NOT NULL,
+      department TEXT NOT NULL,
+      guide_id TEXT NOT NULL DEFAULT '',
+      guide_title TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS support_tickets(
+      ticket_id TEXT PRIMARY KEY,
+      department TEXT NOT NULL DEFAULT '',
+      issue TEXT NOT NULL,
+      troubleshooting_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+      resolution TEXT NOT NULL,
+      reference_url TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
     CREATE INDEX IF NOT EXISTS auth_sessions_expiry_idx ON auth_sessions(expires_at);
+    CREATE INDEX IF NOT EXISTS sop_reviews_open_idx ON sop_reviews(guide_id,status);
+    CREATE INDEX IF NOT EXISTS notices_department_created_idx ON notices(department,created_at DESC);
+    CREATE INDEX IF NOT EXISTS notice_messages_department_created_idx ON notice_messages(department,created_at);
+    CREATE INDEX IF NOT EXISTS support_tickets_search_idx ON support_tickets USING GIN
+      (to_tsvector('simple',issue || ' ' || troubleshooting_json::text || ' ' || resolution));
   `);
 
   const adminUsername = process.env.ENSIGHT_ADMIN_USERNAME;
@@ -288,33 +343,96 @@ async function ensureCategory(client, value) {
   return name;
 }
 
-async function upsertGuide(client, value) {
+async function flagSopsForReview(client, category, changedGuideId, reason, requestedBy) {
+  const result = await client.query(
+    'SELECT id FROM guides WHERE is_sop=TRUE AND archived=FALSE AND category=$1 AND id<>$2 FOR UPDATE',
+    [category, changedGuideId],
+  );
+  for (const row of result.rows) {
+    await client.query(
+      'UPDATE guides SET sop_review_required=TRUE,sop_review_reason=$2 WHERE id=$1',
+      [row.id, reason],
+    );
+    const openReview = await client.query(
+      `SELECT id FROM sop_reviews WHERE guide_id=$1 AND status='Open' LIMIT 1`,
+      [row.id],
+    );
+    if (openReview.rowCount) {
+      await client.query(
+        'UPDATE sop_reviews SET reason=$2,requested_by=$3,created_at=NOW() WHERE id=$1',
+        [openReview.rows[0].id, reason, requestedBy],
+      );
+    } else {
+      await client.query(
+        'INSERT INTO sop_reviews(id,guide_id,reason,requested_by) VALUES($1,$2,$3,$4)',
+        [randomUUID(), row.id, reason, requestedBy],
+      );
+    }
+  }
+}
+
+async function upsertGuide(client, value, { changedBy = 'Administrator' } = {}) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw httpError(400, 'Guide must be an object');
   const id = text(value.id, 'Guide ID', { required: true, max: 100 });
   const title = text(value.title, 'Guide title', { required: true, max: 240 });
   const category = await ensureCategory(client, value.category);
+  const department = text(value.department || 'IT Service Delivery', 'Department', { max: 80 });
+  const topic = text(value.topic, 'Guide topic', { max: 200 });
+  const summary = text(value.summary, 'Guide summary', { max: 2000 });
+  const videoId = text(value.videoId, 'Video ID', { max: 40 });
+  const videoTitle = text(value.videoTitle, 'Video title', { max: 240 });
+  const videoSource = text(value.videoSource, 'Video source', { max: 160 });
+  const videoDuration = text(value.videoDuration, 'Video duration', { max: 40 });
+  const time = text(value.time || '3 min', 'Read time', { max: 40 });
   const steps = arrayOfText(value.steps, 'Guide steps', { maxItems: 100, maxLength: 4000 });
   const keywords = Array.isArray(value.keywords)
     ? arrayOfText(value.keywords, 'Guide keywords', { maxItems: 100, maxLength: 100 })
     : text(value.keywords || '', 'Guide keywords', { max: 4000 }).split(',').map(item => item.trim()).filter(Boolean);
   const views = Math.max(0, Math.floor(Number(value.views) || 0));
+  const previousResult = await client.query(
+    `SELECT title,department,category,topic,summary,steps_json,keywords_json,time,video_id,video_title,video_source,video_duration,archived,is_sop
+     FROM guides WHERE id=$1 FOR UPDATE`,
+    [id],
+  );
+  const previous = previousResult.rows[0] || null;
+  const isSop = value.isSop === undefined ? Boolean(previous?.is_sop) : Boolean(value.isSop);
+  const archived = Boolean(value.archived);
+  const snapshot = { title, department, category, topic, summary, steps, keywords, time, videoId, videoTitle, videoSource, videoDuration, archived };
+  const previousSnapshot = previous ? {
+    title: previous.title, department: previous.department, category: previous.category, topic: previous.topic,
+    summary: previous.summary, steps: previous.steps_json, keywords: previous.keywords_json,
+    time: previous.time, videoId: previous.video_id, videoTitle: previous.video_title,
+    videoSource: previous.video_source, videoDuration: previous.video_duration, archived: previous.archived,
+  } : null;
+  const contentChanged = !previous || JSON.stringify(previousSnapshot) !== JSON.stringify(snapshot);
   await client.query(
-    `INSERT INTO guides(id,title,category,topic,summary,steps_json,keywords_json,video_id,video_title,video_source,video_duration,time,views,updated,archived,department)
-     VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+    `INSERT INTO guides(id,title,category,topic,summary,steps_json,keywords_json,video_id,video_title,video_source,video_duration,time,views,updated,archived,department,is_sop)
+     VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
      ON CONFLICT(id) DO UPDATE SET title=EXCLUDED.title,category=EXCLUDED.category,topic=EXCLUDED.topic,summary=EXCLUDED.summary,
        steps_json=EXCLUDED.steps_json,keywords_json=EXCLUDED.keywords_json,video_id=EXCLUDED.video_id,video_title=EXCLUDED.video_title,
        video_source=EXCLUDED.video_source,video_duration=EXCLUDED.video_duration,time=EXCLUDED.time,views=EXCLUDED.views,
-       updated=EXCLUDED.updated,archived=EXCLUDED.archived,department=EXCLUDED.department`,
+       updated=EXCLUDED.updated,archived=EXCLUDED.archived,department=EXCLUDED.department,is_sop=EXCLUDED.is_sop`,
     [
-      id, title, category, text(value.topic, 'Guide topic', { max: 200 }),
-      text(value.summary, 'Guide summary', { max: 2000 }), JSON.stringify(steps), JSON.stringify(keywords),
-      text(value.videoId, 'Video ID', { max: 40 }), text(value.videoTitle, 'Video title', { max: 240 }),
-      text(value.videoSource, 'Video source', { max: 160 }), text(value.videoDuration, 'Video duration', { max: 40 }),
-      text(value.time || '3 min', 'Read time', { max: 40 }), views,
-      text(value.updated, 'Updated label', { max: 80 }), Boolean(value.archived),
-      text(value.department || 'IT Service Delivery', 'Department', { max: 80 }),
+      id, title, category, topic, summary, JSON.stringify(steps), JSON.stringify(keywords),
+      videoId, videoTitle, videoSource, videoDuration, time, views,
+      text(value.updated, 'Updated label', { max: 80 }), archived,
+      department, isSop,
     ],
   );
+  if (isSop && (!previous?.is_sop || contentChanged)) {
+    const versionResult = await client.query('SELECT COALESCE(MAX(version),0) AS version FROM sop_versions WHERE guide_id=$1', [id]);
+    const version = Number(versionResult.rows[0].version) + 1;
+    await client.query(
+      'INSERT INTO sop_versions(id,guide_id,version,snapshot_json,change_summary,changed_by) VALUES($1,$2,$3,$4::jsonb,$5,$6)',
+      [randomUUID(), id, version, JSON.stringify(snapshot), previous?.is_sop ? 'Guide content updated' : 'Initial tracked SOP version', text(changedBy, 'Changed by', { max: 160 })],
+    );
+  }
+  if (contentChanged) {
+    const reason = previous ? `Related guide updated: ${title}` : `Related guide added: ${title}`;
+    for (const affectedCategory of new Set([previous?.category, category].filter(Boolean))) {
+      await flagSopsForReview(client, affectedCategory, id, reason, text(changedBy, 'Changed by', { max: 160 }));
+    }
+  }
 }
 
 async function upsertRequest(client, value, { insertOnly = false } = {}) {
@@ -360,6 +478,31 @@ async function upsertFeedback(client, id, value) {
       text(entry.comment, 'Feedback comment', { max: 600 }),
       text(entry.submittedAt || new Date().toISOString(), 'Feedback date', { max: 80 }),
     ],
+  );
+}
+
+async function upsertSupportTicket(client, value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw httpError(400, 'Ticket must be an object');
+  const ticketId = text(value.ticketId, 'Ticket ID', { required: true, max: 100 });
+  const department = text(value.department, 'Ticket department', { max: 80 });
+  const issue = text(value.issue, 'Ticket issue', { required: true, max: 2000 });
+  const troubleshooting = arrayOfText(value.troubleshooting, 'Troubleshooting steps', { maxItems: 50, maxLength: 2000 });
+  const resolution = text(value.resolution, 'Ticket resolution', { required: true, max: 4000 });
+  const referenceUrl = text(value.referenceUrl, 'Ticket reference URL', { max: 1000 });
+  if (referenceUrl) {
+    let parsed;
+    try { parsed = new URL(referenceUrl); } catch { throw httpError(400, 'Ticket reference URL is invalid'); }
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+      throw httpError(400, 'Ticket reference URL must use HTTP or HTTPS without embedded credentials');
+    }
+  }
+  await client.query(
+    `INSERT INTO support_tickets(ticket_id,department,issue,troubleshooting_json,resolution,reference_url,updated_at)
+     VALUES($1,$2,$3,$4::jsonb,$5,$6,NOW())
+     ON CONFLICT(ticket_id) DO UPDATE SET department=EXCLUDED.department,issue=EXCLUDED.issue,
+       troubleshooting_json=EXCLUDED.troubleshooting_json,resolution=EXCLUDED.resolution,
+       reference_url=EXCLUDED.reference_url,updated_at=NOW()`,
+    [ticketId, department, issue, JSON.stringify(troubleshooting), resolution, referenceUrl],
   );
 }
 
@@ -422,7 +565,8 @@ async function analytics(client) {
 async function readState(client) {
   const [categoryRows, guideRows, usageRows, feedbackRows, requestRows, initialized, migration, departmentConfigValue] = await Promise.all([
     client.query('SELECT name FROM categories ORDER BY created_at,name'),
-    client.query(`SELECT id,title,category,topic,summary,steps_json,keywords_json,video_id,video_title,video_source,video_duration,time,views,updated,archived,department
+    client.query(`SELECT id,title,category,topic,summary,steps_json,keywords_json,video_id,video_title,video_source,video_duration,time,views,updated,archived,department,is_sop,sop_review_required,sop_review_reason,
+      COALESCE((SELECT MAX(version) FROM sop_versions WHERE guide_id=guides.id),0) AS sop_version
       FROM guides ORDER BY created_at,id`),
     client.query('SELECT guide_id,opens FROM guide_usage'),
     client.query('SELECT guide_id,rating,reason,comment,submitted_at FROM guide_feedback'),
@@ -437,6 +581,8 @@ async function readState(client) {
     steps: row.steps_json, keywords: row.keywords_json, videoId: row.video_id, videoTitle: row.video_title,
     videoSource: row.video_source, videoDuration: row.video_duration, time: row.time, views: row.views,
     updated: row.updated, archived: row.archived, department: row.department || 'IT Service Delivery',
+    isSop: row.is_sop, sopVersion: Number(row.sop_version)||0, reviewRequired: row.sop_review_required,
+    reviewReason: row.sop_review_reason,
   }));
   const usage = Object.fromEntries(usageRows.rows.map(row => [row.guide_id, row.opens]));
   const feedback = Object.fromEntries(feedbackRows.rows.map(row => [row.guide_id, {
@@ -505,7 +651,7 @@ async function seedGuideReviewSamples(pool) {
   });
 }
 
-async function updateDatabase(pool, value, { migration = false, role = 'admin' } = {}) {
+async function updateDatabase(pool, value, { migration = false, role = 'admin', changedBy = 'Administrator' } = {}) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw httpError(400, 'Database state is invalid');
   await transaction(pool, async client => {
     if (migration && await metadata(client, 'browser_storage_migrated') === '1') return;
@@ -539,7 +685,7 @@ async function updateDatabase(pool, value, { migration = false, role = 'admin' }
     }
     if (value.articles !== undefined) {
       if (!Array.isArray(value.articles)) throw httpError(400, 'Guides must be a list');
-      for (const article of value.articles) await upsertGuide(client, article);
+      for (const article of value.articles) await upsertGuide(client, article, { changedBy });
     }
     if (value.requests !== undefined) {
       if (!Array.isArray(value.requests)) throw httpError(400, 'Requests must be a list');
@@ -709,6 +855,169 @@ export async function createPostgresApi() {
       }
 
       const user = await requireUser(request);
+      if (pathname === '/api/notice-hub' && request.method === 'GET') {
+        const department = text(new URL(request.url || '/', 'http://localhost').searchParams.get('department'), 'Department', { required: true, max: 80 });
+        const [noticeRows, messageRows] = await Promise.all([
+          pool.query(
+            `SELECT id,title,body,department,created_by,created_at FROM notices
+             WHERE department='*' OR department=$1 ORDER BY created_at DESC LIMIT 100`,
+            [department],
+          ),
+          pool.query(
+            `SELECT id,message,department,guide_id,guide_title,created_by,created_at
+             FROM (SELECT id,message,department,guide_id,guide_title,created_by,created_at FROM notice_messages
+               WHERE department='*' OR department=$1 ORDER BY created_at DESC LIMIT 300) recent
+             ORDER BY created_at ASC`,
+            [department],
+          ),
+        ]);
+        jsonResponse(response, 200, {
+          notices: noticeRows.rows.map(row => ({
+            id: row.id, title: row.title, body: row.body, department: row.department,
+            createdBy: row.created_by, createdAt: row.created_at,
+          })),
+          messages: messageRows.rows.map(row => ({
+            id: row.id, message: row.message, department: row.department, guideId: row.guide_id,
+            guideTitle: row.guide_title, createdBy: row.created_by, createdAt: row.created_at,
+          })),
+        });
+        return;
+      }
+      if (pathname === '/api/notices' && request.method === 'POST') {
+        ensureSameOrigin(request);
+        const body = await readRequestBody(request);
+        const title = text(body.title, 'Notice title', { required: true, max: 160 });
+        const noticeBody = text(body.body, 'Notice update', { required: true, max: 2000 });
+        const department = body.department === '*' ? '*' : text(body.department, 'Department', { required: true, max: 80 });
+        const id = randomUUID();
+        const result = await pool.query(
+          `INSERT INTO notices(id,title,body,department,created_by)
+           VALUES($1,$2,$3,$4,$5) RETURNING id,title,body,department,created_by,created_at`,
+          [id, title, noticeBody, department, user.username],
+        );
+        const row = result.rows[0];
+        jsonResponse(response, 201, { notice: {
+          id: row.id, title: row.title, body: row.body, department: row.department,
+          createdBy: row.created_by, createdAt: row.created_at,
+        } });
+        return;
+      }
+      if (pathname === '/api/notice-messages' && request.method === 'POST') {
+        ensureSameOrigin(request);
+        const body = await readRequestBody(request);
+        const message = text(body.message, 'Message', { required: true, max: 1000 });
+        const department = text(body.department, 'Department', { required: true, max: 80 });
+        const guideId = text(body.guideId, 'Guide ID', { max: 100 });
+        let guideTitle = '';
+        if (guideId) {
+          const guide = await pool.query('SELECT title FROM guides WHERE id=$1 AND archived=FALSE', [guideId]);
+          if (!guide.rowCount) throw httpError(404, 'Published guide not found');
+          guideTitle = guide.rows[0].title;
+        }
+        const result = await pool.query(
+          `INSERT INTO notice_messages(id,message,department,guide_id,guide_title,created_by)
+           VALUES($1,$2,$3,$4,$5,$6) RETURNING id,message,department,guide_id,guide_title,created_by,created_at`,
+          [randomUUID(), message, department, guideId, guideTitle, user.username],
+        );
+        const row = result.rows[0];
+        jsonResponse(response, 201, { message: {
+          id: row.id, message: row.message, department: row.department, guideId: row.guide_id,
+          guideTitle: row.guide_title, createdBy: row.created_by, createdAt: row.created_at,
+        } });
+        return;
+      }
+      if (pathname === '/api/support-tickets/search' && request.method === 'GET') {
+        const searchUrl = new URL(request.url || '/', 'http://localhost');
+        const query = text(searchUrl.searchParams.get('q'), 'Search query', { required: true, max: 500 });
+        const department = text(searchUrl.searchParams.get('department'), 'Department', { max: 80 });
+        const terms = [...new Set(query.match(/[a-z0-9]{3,}/gi) || [])].slice(0, 12);
+        if (!terms.length) {
+          jsonResponse(response, 200, { tickets: [], sourceConfigured: false });
+          return;
+        }
+        const tsQuery = terms.map(term => `${term}:*`).join(' | ');
+        const [ticketRows, countResult] = await Promise.all([
+          pool.query(
+            `SELECT ticket_id,department,issue,troubleshooting_json,resolution,reference_url
+             FROM support_tickets
+             WHERE (department='' OR department=$1)
+               AND to_tsvector('simple',issue || ' ' || troubleshooting_json::text || ' ' || resolution)
+                   @@ to_tsquery('simple',$2)
+             ORDER BY ts_rank(to_tsvector('simple',issue || ' ' || troubleshooting_json::text || ' ' || resolution),
+                              to_tsquery('simple',$2)) DESC,updated_at DESC
+             LIMIT 5`,
+            [department, tsQuery],
+          ),
+          pool.query('SELECT EXISTS(SELECT 1 FROM support_tickets) AS configured'),
+        ]);
+        jsonResponse(response, 200, {
+          tickets: ticketRows.rows.map(row => ({
+            ticketId: row.ticket_id, department: row.department, issue: row.issue,
+            troubleshooting: row.troubleshooting_json, resolution: row.resolution,
+            referenceUrl: row.reference_url, demo: false,
+          })),
+          sourceConfigured: countResult.rows[0].configured,
+        });
+        return;
+      }
+      if (pathname === '/api/support-tickets/import' && request.method === 'POST') {
+        ensureSameOrigin(request);
+        await requireAdmin(request);
+        const body = await readRequestBody(request);
+        if (!Array.isArray(body.tickets) || !body.tickets.length || body.tickets.length > 1000) {
+          throw httpError(400, 'Import between 1 and 1000 ticket records');
+        }
+        await transaction(pool, async client => {
+          for (const ticket of body.tickets) await upsertSupportTicket(client, ticket);
+        });
+        jsonResponse(response, 200, { imported: body.tickets.length });
+        return;
+      }
+      const sopVersionsMatch = pathname.match(/^\/api\/sops\/([^/]+)\/versions$/);
+      if (sopVersionsMatch && request.method === 'GET') {
+        const guideId = text(decodeURIComponent(sopVersionsMatch[1]), 'Guide ID', { required: true, max: 100 });
+        const guide = await pool.query('SELECT is_sop FROM guides WHERE id=$1', [guideId]);
+        if (!guide.rowCount || !guide.rows[0].is_sop) throw httpError(404, 'Tracked SOP not found');
+        const result = await pool.query(
+          `SELECT version,snapshot_json,change_summary,changed_by,created_at
+           FROM sop_versions WHERE guide_id=$1 ORDER BY version`,
+          [guideId],
+        );
+        jsonResponse(response, 200, { versions: result.rows.map(row => ({
+          version: row.version, snapshot: row.snapshot_json, changeSummary: row.change_summary,
+          changedBy: row.changed_by, changedAt: row.created_at,
+        })) });
+        return;
+      }
+      const sopReviewMatch = pathname.match(/^\/api\/sops\/([^/]+)\/review$/);
+      if (sopReviewMatch && request.method === 'POST') {
+        ensureSameOrigin(request);
+        await requireAdmin(request);
+        const guideId = text(decodeURIComponent(sopReviewMatch[1]), 'Guide ID', { required: true, max: 100 });
+        const updated = await transaction(pool, async client => {
+          const guide = await client.query('SELECT id,is_sop,sop_review_required FROM guides WHERE id=$1 FOR UPDATE', [guideId]);
+          if (!guide.rowCount || !guide.rows[0].is_sop) throw httpError(404, 'Tracked SOP not found');
+          if (!guide.rows[0].sop_review_required) throw httpError(409, 'This SOP has no pending review');
+          await client.query('UPDATE guides SET sop_review_required=FALSE,sop_review_reason=$2 WHERE id=$1', [guideId, '']);
+          await client.query(
+            `UPDATE sop_reviews SET status='Reviewed',reviewed_by=$2,reviewed_at=NOW()
+             WHERE guide_id=$1 AND status='Open'`,
+            [guideId, user.username],
+          );
+          const versions = await client.query('SELECT COALESCE(MAX(version),0) AS version FROM sop_versions WHERE guide_id=$1', [guideId]);
+          const reviewedGuide = await client.query(
+            'SELECT id,title,category,department,is_sop,sop_review_required,sop_review_reason FROM guides WHERE id=$1',
+            [guideId],
+          );
+          return { ...reviewedGuide.rows[0], sop_version: Number(versions.rows[0].version) };
+        });
+        jsonResponse(response, 200, { article: {
+          id: updated.id, title: updated.title, category: updated.category, department: updated.department,
+          isSop: updated.is_sop, sopVersion: updated.sop_version, reviewRequired: updated.sop_review_required,
+          reviewReason: updated.sop_review_reason,
+        } });
+        return;
+      }
       if (pathname === '/api/resource-files' && request.method === 'POST') {
         ensureSameOrigin(request);
         await requireAdmin(request);
@@ -799,13 +1108,13 @@ export async function createPostgresApi() {
       }
       if (pathname === '/api/migrate' && request.method === 'POST') {
         await requireAdmin(request);
-        await updateDatabase(pool, await readRequestBody(request), { migration: true });
+        await updateDatabase(pool, await readRequestBody(request), { migration: true, changedBy: user.username });
         jsonResponse(response, 200, await readState(pool));
         return;
       }
       if (pathname === '/api/state' && request.method === 'PUT') {
         ensureSameOrigin(request);
-        await updateDatabase(pool, await readRequestBody(request), { role: user.role });
+        await updateDatabase(pool, await readRequestBody(request), { role: user.role, changedBy: user.username });
         jsonResponse(response, 200, await readState(pool));
         return;
       }

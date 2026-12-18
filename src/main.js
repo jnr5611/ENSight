@@ -40,7 +40,7 @@ const LOCAL_DEMO_ACCOUNTS=[
 ];
 let categories=[...defaultCategories],articles=[...seeds],usage={},requests=[],feedback={},analyticsData=null,page='Home',filter='All',query='',current=null,stepsDone=new Set(),editing=null,role=null,username='',accountUsers=[],navigationHistory=[];
 let savedGuideIds=[];
-let managedDepartmentName='',departmentAdminTab='details',resourceObjectUrls=[],learningPageObjectUrls=[],learningPageRenderToken=0,resourceTypeFilter='All';
+let managedDepartmentName='',departmentAdminTab='details',resourceObjectUrls=[],learningPageObjectUrls=[],learningPageRenderToken=0,resourceTypeFilter='All',noticePollingTimer=0,notices=[],noticeMessages=[];
 const stripDepartmentProgress=department=>{
   const {progress,...content}=department;
   return content
@@ -312,6 +312,24 @@ const departmentForArticle=article=>{
   return 'IT Service Delivery';
 };
 const departmentArticles=()=>active().filter(article=>departmentForArticle(article)==activeDepartment);
+function sopSnapshot(article){
+  return {title:article.title,department:departmentForArticle(article),category:article.category,topic:article.topic||'',summary:article.summary,steps:article.steps||[],keywords:keywordList(article),time:article.time||'3 min',videoId:article.videoId||'',videoTitle:article.videoTitle||'',videoSource:article.videoSource||'',videoDuration:article.videoDuration||'',archived:Boolean(article.archived)}
+}
+function versionLocalSop(article,previous){
+  const history=Array.isArray(previous?.sopHistory)?previous.sopHistory:[];
+  if(!article.isSop)return {...article,sopHistory:history,sopVersion:previous?.sopVersion||history.length};
+  const changed=!previous||!previous.isSop||JSON.stringify(sopSnapshot(previous))!==JSON.stringify(sopSnapshot(article));
+  if(!changed)return {...article,sopHistory:history,sopVersion:previous?.sopVersion||history.length,reviewRequired:previous.reviewRequired===true,reviewReason:previous.reviewReason||''};
+  const version=history.length?(Number(previous?.sopVersion)||history.length)+1:1;
+  const entry={version,changedAt:new Date().toISOString(),changedBy:username||'Administrator',changeSummary:previous?'Guide content updated':'Initial tracked SOP version',snapshot:sopSnapshot(article)};
+  return {...article,sopVersion:version,sopHistory:[...history,entry],reviewRequired:previous?.reviewRequired===true,reviewReason:previous?.reviewReason||''}
+}
+function flagLocalSopsForReview(categoriesToFlag,changedId,reason){
+  const categorySet=new Set(categoriesToFlag.filter(Boolean));
+  if(!categorySet.size)return;
+  const reviewUpdated=new Date().toISOString();
+  articles=articles.map(article=>article.isSop&&categorySet.has(article.category)&&String(article.id)!==String(changedId)?{...article,reviewRequired:true,reviewReason:reason,reviewUpdated}:article)
+}
 const ico=c=>({'Microsoft 365':'✉','Hardware':'▣','Account access':'♙','Connectivity':'⌁','Printing':'▤','Software':'◈','Security':'⬡'}[c]||'▤');
 const categoryOptions=selected=>categories.map(c=>`<option value="${esc(c)}" ${c===selected?'selected':''}>${esc(c)}</option>`).join('');
 async function databaseRequest(path,{method='GET',body}={}){
@@ -768,8 +786,9 @@ function learningStagePage(){
   const stage=stages.find(item=>item.id===currentLearningStageId);
   if(!stage)return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PAGE</div><h1>Page not found</h1><p>This learning page may have been removed.</p><button class="btn" data-page="LearningPath">Back to learning pages</button></div>`;
   const index=stages.findIndex(item=>item.id===stage.id);
+  const previousStage=stages[index-1],nextStage=stages[index+1];
   const resources=(department.resources||[]).filter(resource=>resource.stage===stage.name);
-  return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PAGE ${index+1} OF ${stages.length}</div><h1>${esc(stage.name)}</h1>${stage.detail?`<p>${esc(stage.detail)}</p>`:''}</div><article class="learning-page-body ${stage.files.length?'learning-page-body-with-files':''}">${learningContentMarkup(stage.content)||'<p class="empty">This page does not have any content yet.</p>'}${stage.files.length?'<section class="learning-page-attached-files" id="learning-page-attachments" aria-label="Files attached to this page"><div class="learning-page-attachments-heading"><span class="eyebrow">PAGE CONTENT</span><h2>Files attached to this page</h2></div><p class="empty">Loading attached files…</p></section>':''}</article>${resources.length?`<section class="learning-page-resources"><div class="section-head"><div><div class="eyebrow">PAGE RESOURCES</div><h2>Resources for ${esc(stage.name)}</h2></div></div><div class="department-resource-grid">${resources.map(resource=>resourceCardMarkup(resource)).join('')}</div></section>`:''}<div class="learning-page-actions"><button class="btn outline" data-page="LearningPath">Back to learning path</button><button class="btn outline" data-page="Resources">Browse all resources →</button>${role==='admin'?`<button class="btn" data-action="edit-learning-page" data-stage-id="${esc(stage.id)}">Edit this page</button>`:''}</div>`;
+  return `<div class="page-title"><div class="eyebrow">${esc(department.name.toUpperCase())} · LEARNING PAGE ${index+1} OF ${stages.length}</div><h1>${esc(stage.name)}</h1>${stage.detail?`<p>${esc(stage.detail)}</p>`:''}</div><article class="learning-page-body ${stage.files.length?'learning-page-body-with-files':''}">${learningContentMarkup(stage.content)||'<p class="empty">This page does not have any content yet.</p>'}${stage.files.length?'<section class="learning-page-attached-files" id="learning-page-attachments" aria-label="Files attached to this page"><div class="learning-page-attachments-heading"><span class="eyebrow">PAGE CONTENT</span><h2>Files attached to this page</h2></div><p class="empty">Loading attached files…</p></section>':''}</article>${resources.length?`<section class="learning-page-resources"><div class="section-head"><div><div class="eyebrow">PAGE RESOURCES</div><h2>Resources for ${esc(stage.name)}</h2></div></div><div class="department-resource-grid">${resources.map(resource=>resourceCardMarkup(resource)).join('')}</div></section>`:''}<div class="learning-page-actions"><button class="btn outline" data-action="open-stage" data-stage-id="${esc(previousStage?.id||'')}" ${previousStage?'':'disabled'}>← Previous page</button><button class="btn outline" data-page="LearningPath">Back to learning path</button><button class="btn outline" data-page="Resources">Browse all resources →</button><button class="btn outline" data-action="open-stage" data-stage-id="${esc(nextStage?.id||'')}" ${nextStage?'':'disabled'}>Next page →</button>${role==='admin'?`<button class="btn" data-action="edit-learning-page" data-stage-id="${esc(stage.id)}">Edit this page</button>`:''}</div>`;
 }
 function workspacePage(){
   const savedGuides=savedArticles();
@@ -1115,7 +1134,68 @@ function detail(a){
   const isSaved=savedGuideIds.includes(String(a.id));
   return `<div class="detail-layout detail-only"><article class="detail"><div class="eyebrow">${ico(a.category)} &nbsp; ${esc(a.category)} · ${esc(a.time)} read</div><div class="guide-title-row"><h1>${esc(a.title)}</h1><button class="save-guide-button ${isSaved?'is-saved':''}" type="button" data-action="toggle-saved-guide" data-guide-id="${esc(a.id)}" aria-pressed="${isSaved}"><span aria-hidden="true">${isSaved?'✓':'＋'}</span>${isSaved?'Remove from My Workspace':'Save to My Workspace'}</button></div><p class="summary">${esc(a.summary)}</p>${guideVideo(a)}<div class="eyebrow" style="margin:24px 0 6px">GUIDE STEPS · ${stepsDone.size} OF ${a.steps.length} CHECKED</div><h2>Try these steps</h2>${a.steps.map((s,i)=>`<button class="step ${stepsDone.has(i)?'done':''}" data-step="${i}"><span class="n">${stepsDone.has(i)?'✓':String(i+1).padStart(2,'0')}</span><span class="words"><b>STEP ${i+1}</b><br>${esc(s)}</span></button>`).join('')}${feedbackForm(a)}</article></div>`
 }
-function assistant(){return `<div class="page-title"><div class="eyebrow">ENS TROUBLESHOOTING ASSISTANT</div><h1>Search the guides with <em>CaptENS.</em></h1><p>Describe what’s going wrong to find steps from the published ENSight guides.</p></div><section class="assistant"><div class="captens-banner"><span class="captens-mark">C</span><div><b>ENSight guide search</b><p>Describe an issue or choose an example. CaptENS looks for a match in the published guides.</p></div><span class="captens-status">GUIDE-BASED</span></div><div class="chatbox" id="chat" aria-live="polite"><div class="bot-msg"><b>What’s not working?</b><p>Name the app or device, describe what happened, and include any error message. Don’t include passwords or MFA codes.</p></div><div class="suggestions" id="assistant-suggestions">${['Outlook is not syncing','Teams camera or microphone issue','Connect to Wi-Fi or VPN','Reset my password'].map(s=>`<button type="button" data-ask="${esc(s)}">${esc(s)}</button>`).join('')}</div><form class="compose" id="ask-form"><input id="ask-input" maxlength="500" autocomplete="off" placeholder="Describe the issue, app, or error…" aria-label="Describe your IT issue"><button class="btn">Search guides →</button></form></div><p class="assistant-disclaimer">CaptENS searches published ENSight guides only. It doesn’t use an external AI service.</p></section>`}
+function assistant(){return `<div class="page-title"><div class="eyebrow">ENS TROUBLESHOOTING ASSISTANT</div><h1>Search the guides with <em>CaptENS.</em></h1><p>Find published guidance and similar resolved support incidents.</p></div><section class="assistant"><div class="captens-banner"><span class="captens-mark">C</span><div><b>ENSight knowledge search</b><p>Describe an issue or choose an example. CaptENS searches guides and the available ticket library.</p></div><span class="captens-status">DEMO TICKETS</span></div><div class="chatbox" id="chat" aria-live="polite"><div class="bot-msg"><b>What’s not working?</b><p>Name the app or device, describe what happened, and include any error message. Don’t include passwords or MFA codes.</p></div><div class="suggestions" id="assistant-suggestions">${['Outlook is not syncing','Teams camera or microphone issue','Connect to Wi-Fi or VPN','Reset my password'].map(s=>`<button type="button" data-ask="${esc(s)}">${esc(s)}</button>`).join('')}</div><form class="compose" id="ask-form"><input id="ask-input" maxlength="500" autocomplete="off" placeholder="Describe the issue, app, or error…" aria-label="Describe your IT issue"><button class="btn">Search knowledge →</button></form></div><p class="assistant-disclaimer">Ticket matches are labeled demo examples until a SupportENS API or export is connected. CaptENS does not use an external AI service.</p></section>`}
+const noticeHubStorageKey='ens_notice_hub_state';
+const demoNoticeState={
+  notices:[{id:'demo-notice-welcome',title:'Welcome to the Notice Hub',body:'This sample announcement demonstrates department updates. Replace it with a real team notice before sharing operational information.',department:'*',createdBy:'ENSight demo',createdAt:'2026-01-01T09:00:00.000Z',demo:true}],
+  messages:[{id:'demo-chat-welcome',message:'This is a demo chat message. Share a team update or link a published guide here.',department:'*',guideId:'',guideTitle:'',createdBy:'ENSight demo',createdAt:'2026-01-01T09:05:00.000Z',demo:true}]
+};
+function localNoticeHubState(){
+  const saved=load(noticeHubStorageKey,null);
+  return saved&&Array.isArray(saved.notices)&&Array.isArray(saved.messages)?saved:demoNoticeState
+}
+function noticeDate(value){
+  const timestamp=Date.parse(value);
+  return Number.isFinite(timestamp)?new Date(timestamp).toLocaleString():'Just now'
+}
+function noticeHubContent(){
+  const visibleNotices=notices.filter(notice=>notice.department==='*'||notice.department===activeDepartment);
+  const visibleMessages=noticeMessages.filter(message=>message.department==='*'||message.department===activeDepartment);
+  const noticeList=visibleNotices.map(notice=>`<article class="notice-card"><div class="notice-meta"><span>${notice.demo?'DEMO EXAMPLE':'NOTICE'} · ${esc(notice.department==='*'?'All departments':notice.department)}</span><time>${esc(noticeDate(notice.createdAt))}</time></div><h3>${esc(notice.title)}</h3><p>${esc(notice.body)}</p><small>Posted by ${esc(notice.createdBy||'Team member')}</small></article>`).join('');
+  const chatList=visibleMessages.map(message=>{
+    const guide=articles.find(article=>String(article.id)===String(message.guideId));
+    return `<article class="notice-chat-message ${message.demo?'is-demo':''}"><div><b>${esc(message.createdBy||'Team member')}</b><time>${esc(noticeDate(message.createdAt))}</time>${message.demo?'<span>DEMO</span>':''}</div><p>${esc(message.message)}</p>${message.guideId?`<button class="text-action" type="button" data-open="${esc(message.guideId)}">${esc(guide?.title||message.guideTitle||'Open linked guide')} →</button>`:''}</article>`
+  }).join('');
+  const noticeRoot=document.querySelector('#notice-list');
+  if(noticeRoot)noticeRoot.innerHTML=noticeList||'<p class="empty">No notices for this department yet.</p>';
+  const chatRoot=document.querySelector('#notice-chat');
+  if(chatRoot){
+    const atBottom=chatRoot.scrollHeight-chatRoot.scrollTop<=chatRoot.clientHeight+30;
+    chatRoot.innerHTML=chatList||'<p class="empty">No team messages yet. Start the conversation.</p>';
+    if(atBottom)chatRoot.scrollTop=chatRoot.scrollHeight
+  }
+}
+function noticeHubPage(){
+  if(LOCAL_DEMO_MODE){const state=localNoticeHubState();notices=state.notices;noticeMessages=state.messages}
+  const departmentOptions=[...departments.map(department=>`<option value="${esc(department.name)}" ${department.name===activeDepartment?'selected':''}>${esc(department.name)}</option>`)];
+  const guideOptions=departmentArticles().map(article=>`<option value="${esc(article.id)}">${esc(article.title)}</option>`).join('');
+  return `<div class="page-title"><div class="eyebrow">TEAM COMMUNICATION</div><h1>Notice <em>Hub.</em></h1><p>Share department updates and keep useful team conversations in one place.</p></div><div class="notice-hub-layout"><section class="notice-panel"><div class="notice-panel-heading"><div><div class="eyebrow">RECENT UPDATES</div><h2>Announcements</h2></div><span id="notice-sync-status">${LOCAL_DEMO_MODE?'LOCAL DEMO · THIS BROWSER':'SHARED · LIVE POLLING'}</span></div><form class="form notice-compose" id="notice-form"><label>Notice title<input name="title" maxlength="160" required placeholder="What should the team know?"></label><label>Share with<select name="department"><option value="*">All departments</option>${departmentOptions.join('')}</select></label><label>Update<textarea name="body" rows="3" maxlength="2000" required placeholder="Add the details and any next steps…"></textarea></label><button class="btn">Publish notice</button></form><div class="notice-list" id="notice-list"></div></section><section class="notice-panel notice-chat-panel"><div class="notice-panel-heading"><div><div class="eyebrow">${esc(activeDepartment.toUpperCase())}</div><h2>Team chat</h2></div><span class="notice-live-indicator">● ${LOCAL_DEMO_MODE?'DEMO':'POLLING'}</span></div><p class="notice-chat-intro">Messages are visible to this department and all-department participants. Don’t share passwords, MFA codes, or sensitive personal information.</p><div class="notice-chat-feed" id="notice-chat" aria-live="polite"></div><form class="form notice-chat-compose" id="notice-chat-form"><label>Message<textarea name="message" rows="3" maxlength="1000" required placeholder="Write a team message…"></textarea></label><label>Link a published guide (optional)<select name="guideId"><option value="">No guide link</option>${guideOptions}</select></label><button class="btn">Send message →</button></form></section></div><p class="notice-disclaimer">${LOCAL_DEMO_MODE?'Demo notices and chat are stored only in this browser.':'PostgreSQL mode shares updates between authenticated users; membership is based on the selected department.'} External chat services are not connected.</p>`
+}
+function saveLocalNoticeHubState(){
+  localStorage.setItem(noticeHubStorageKey,JSON.stringify({notices, messages:noticeMessages}))
+}
+async function refreshNoticeHub(){
+  try{
+    if(LOCAL_DEMO_MODE){const state=localNoticeHubState();notices=state.notices;noticeMessages=state.messages}
+    else{
+      const state=await databaseRequest(`/api/notice-hub?department=${encodeURIComponent(activeDepartment)}`);
+      if(!Array.isArray(state.notices)||!Array.isArray(state.messages))throw new Error('The Notice Hub API returned incomplete data');
+      notices=state.notices;noticeMessages=state.messages
+    }
+    if(page==='NoticeHub'){
+      noticeHubContent();
+      const status=document.querySelector('#notice-sync-status');
+      if(status)status.textContent=LOCAL_DEMO_MODE?'LOCAL DEMO · THIS BROWSER':'SHARED · UPDATED '+new Date().toLocaleTimeString()
+    }
+  }catch(error){
+    console.error(`[ENSight Notice Hub ${LOCAL_DEMO_MODE?'local demo':'PostgreSQL'}]`,error);
+    const status=document.querySelector('#notice-sync-status');
+    if(status)status.textContent='UPDATE FAILED · RETRYING'
+  }
+}
+window.addEventListener('storage',event=>{
+  if(event.key===noticeHubStorageKey&&page==='NoticeHub')refreshNoticeHub()
+});
 function requestPage(){
   const samples=[...requests.filter(request=>request.type!=='knowledge-suggestion'),
     {id:'ENS-2048',title:'Access to shared project folder',category:'Account access',status:'In progress',sample:true},
@@ -1125,7 +1205,7 @@ function requestPage(){
   return `<div class="requests-heading"><div class="page-title"><div class="eyebrow">YOUR SUPPORT</div><h1>My <em>requests.</em></h1><p>Check the status of your requests here.</p></div><button class="btn requests-new" data-action="request">＋ Suggest a guide</button></div><section class="request-list" aria-label="Your support requests">${rows}</section><p class="demo-disclaimer request-disclaimer">Your guide suggestions are saved ${LOCAL_DEMO_MODE?'in this browser for local demo review':'in PostgreSQL'}. Example tickets are shown for demonstration; guide suggestions are reviewed separately.</p>`;
 }
 function admin(){
-  const rows=articles.map(a=>`<div class="manage-row" data-admin-search="${esc(`${a.title} ${departmentForArticle(a)} ${a.category}`.toLowerCase())}"><div class="manage-title"><b>${esc(a.title)}${a.archived?' <em>Archived</em>':''}</b><small>${esc(departmentForArticle(a))} · ${esc(a.category)} · ${esc(a.updated||'Knowledge guide')}</small></div><button data-edit="${a.id}">Edit</button><button data-archive="${a.id}">${a.archived?'Restore':'Archive'}</button></div>`).join('');
+  const rows=articles.map(a=>`<div class="manage-row" data-admin-search="${esc(`${a.title} ${departmentForArticle(a)} ${a.category}`.toLowerCase())}"><div class="manage-title"><b>${esc(a.title)}${a.archived?' <em>Archived</em>':''}${a.isSop?' <span class="sop-tag">SOP</span>':''}</b><small>${esc(departmentForArticle(a))} · ${esc(a.category)} · ${esc(a.updated||'Knowledge guide')}</small></div><button data-edit="${a.id}">Edit</button><button data-archive="${a.id}">${a.archived?'Restore':'Archive'}</button></div>`).join('');
   const categoryRows=categories.map(category=>`<button type="button" class="admin-category-item admin-category-button" data-edit-category="${esc(category)}"><div><b>${esc(category)}</b><small>${active().filter(a=>a.category===category).length} active guides</small></div><span>Edit →</span></button>`).join('');
   const departmentRows=departments.map(department=>{
     const guideCount=active().filter(article=>departmentForArticle(article)===department.name).length;
@@ -1133,6 +1213,8 @@ function admin(){
     return `<button type="button" class="admin-category-item admin-department-button" data-admin-department="${esc(department.name)}"><span class="admin-department-symbol" aria-hidden="true">${esc(department.icon)}</span><div><b>${esc(department.name)}</b><small>${guideCount} ${guideCount===1?'guide':'guides'} · ${resourceCount} ${resourceCount===1?'resource':'resources'}</small></div><span>Manage →</span></button>`
   }).join('');
   const pendingCount=requests.filter(request=>request.type==='knowledge-suggestion'&&!request.archived&&!['Approved','Denied'].includes(request.status)).length;
+  const trackedSops=articles.filter(article=>article.isSop);
+  const sopRows=trackedSops.map(article=>`<article class="sop-management-row"><div><b>${esc(article.title)}</b><small>${esc(departmentForArticle(article))} · ${esc(article.category)} · Version ${Number(article.sopVersion)||1}</small>${article.reviewRequired?`<span class="sop-review-alert">Review requested: ${esc(article.reviewReason||'Related content changed')}</span>`:'<span class="sop-review-current">Current</span>'}</div><div class="sop-management-actions"><button class="btn outline" type="button" data-action="sop-history" data-sop-id="${esc(article.id)}">History</button>${article.reviewRequired?`<button class="btn" type="button" data-action="mark-sop-reviewed" data-sop-id="${esc(article.id)}">Mark reviewed</button>`:''}</div></article>`).join('');
   return `<div class="page-title">
       <div class="eyebrow">ENSIGHT DEMO · ADMIN</div><h1>Administration</h1><p>Choose what you want to update.</p>
     </div>
@@ -1160,6 +1242,11 @@ function admin(){
         <div class="admin-library">${rows}</div>
       </details>
       <div class="admin-secondary-actions"><button class="text-action" data-page="Analytics">Open analytics →</button><span>Changes are saved ${LOCAL_DEMO_MODE?'in this browser':'to PostgreSQL'}.</span></div>
+    </section>
+    <section class="admin-panel sop-management-panel">
+      <div class="panel-heading"><div><div class="eyebrow">STANDARD OPERATING PROCEDURES</div><h2>SOP versions and review</h2></div><span class="sop-count">${trackedSops.length} tracked</span></div>
+      <p class="page-intro">Track a guide as an SOP to keep version history. Changes to other guides in the same category flag it for review.</p>
+      <div class="sop-management-list">${sopRows||'<p class="empty">No SOPs are tracked. Edit a guide and select “Track as SOP” to begin.</p>'}</div>
     </section>`;
 }
 function loginView(){
@@ -1176,27 +1263,13 @@ function updateQueueUnreadCount(){
   badge.closest('.nav')?.setAttribute('aria-label',count?`Guide review, ${count} unread guide ${count===1?'suggestion':'suggestions'}`:'Guide review');
 }
 let renderedViewKey='';
-let learningPageActionsDockFrame=0;
-function updateLearningPageActionsDock(){
-  const actions=document.querySelector('.learning-page-actions');
-  const footer=document.querySelector('.main footer');
-  if(!actions||!footer)return;
-  const baseBottom=parseFloat(getComputedStyle(actions).getPropertyValue('--learning-page-actions-base-bottom'))||12;
-  const footerTop=footer.getBoundingClientRect().top;
-  const maxBottom=Math.max(baseBottom,window.innerHeight-actions.getBoundingClientRect().height-8);
-  const footerClearance=window.innerHeight-footerTop+32;
-  actions.style.setProperty('--learning-page-actions-bottom',`${Math.min(maxBottom,Math.max(baseBottom,footerClearance))}px`)
-}
-function scheduleLearningPageActionsDockUpdate(){
-  if(learningPageActionsDockFrame)return;
-  learningPageActionsDockFrame=requestAnimationFrame(()=>{
-    learningPageActionsDockFrame=0;
-    updateLearningPageActionsDock()
-  })
-}
-window.addEventListener('scroll',scheduleLearningPageActionsDockUpdate,{passive:true});
-window.addEventListener('resize',scheduleLearningPageActionsDockUpdate);
 function render(){
+  clearInterval(noticePollingTimer);
+  noticePollingTimer=0;
+  const mainElement=document.querySelector('.main');
+  mainElement.classList.remove('learning-page-dock-active');
+  mainElement.querySelector(':scope > .learning-page-actions-container')?.remove();
+  mainElement.querySelector(':scope > .learning-page-actions')?.remove();
   clearResourceObjectUrls();
   clearLearningPageObjectUrls();
   applyDarkModePreference();
@@ -1232,14 +1305,18 @@ function render(){
   if(footerAuth)footerAuth.textContent=LOCAL_DEMO_MODE?'Local demo · no account authentication':'Secure username and password sign-in';
   const departmentLabel=document.querySelector('#department-label');
   if(departmentLabel)departmentLabel.textContent=activeDepartment.toUpperCase();
-  document.querySelector('#crumb-page').textContent=current?'Knowledge Page':({Home:'Overview',Department:'Department Space',KnowledgeHub:'Knowledge Hub',LearningPath:'Learning Paths',LearningStage:'Learning Page',Resources:'Department Resources',DepartmentAdmin:'Department Workspace',Workspace:'My Learning Workspace',Articles:'Browse Guides',Categories:'Categories',Assistant:'Reference Assistant',NewRequest:'Suggest a Guide',Requests:'My Requests',Admin:'Administration',Queue:'Guide Review',Analytics:'Analytics',Settings:'Settings'}[page]||'Overview');
+  document.querySelector('#crumb-page').textContent=current?'Knowledge Page':({Home:'Overview',Department:'Department Space',KnowledgeHub:'Knowledge Hub',LearningPath:'Learning Paths',LearningStage:'Learning Page',Resources:'Department Resources',DepartmentAdmin:'Department Workspace',Workspace:'My Learning Workspace',Articles:'Browse Guides',Categories:'Categories',Assistant:'Reference Assistant',NoticeHub:'Notice Hub',NewRequest:'Suggest a Guide',Requests:'My Requests',Admin:'Administration',Queue:'Guide Review',Analytics:'Analytics',Settings:'Settings'}[page]||'Overview');
   const activeNavPage=['KnowledgeHub','LearningPath','LearningStage','Resources','Articles','Categories'].includes(page)?'KnowledgeHub':page==='DepartmentAdmin'?'Admin':page;
   document.querySelectorAll('.nav').forEach(n=>n.classList.toggle('active',n.dataset.page===activeNavPage));
-  let views={Home:home,Department:departmentPage,KnowledgeHub:knowledgeHubPage,LearningPath:learningPathPage,LearningStage:learningStagePage,Resources:resourceLibraryPage,DepartmentAdmin:departmentAdminPage,Workspace:workspacePage,Articles:articleList,Categories:categoriesPage,Assistant:assistant,NewRequest:requestFormPage,Requests:requestPage,Admin:admin,Queue:queuePage,Analytics:analyticsPage,Settings:settingsPage};
+  let views={Home:home,Department:departmentPage,KnowledgeHub:knowledgeHubPage,LearningPath:learningPathPage,LearningStage:learningStagePage,Resources:resourceLibraryPage,DepartmentAdmin:departmentAdminPage,Workspace:workspacePage,Articles:articleList,Categories:categoriesPage,Assistant:assistant,NoticeHub:noticeHubPage,NewRequest:requestFormPage,Requests:requestPage,Admin:admin,Queue:queuePage,Analytics:analyticsPage,Settings:settingsPage};
   const app=document.querySelector('#app');
   app.innerHTML=current?detail(current):(views[page]||home)();
   if(LOCAL_DEMO_MODE)app.insertAdjacentHTML('afterbegin','<aside class="local-demo-banner" role="status"><b>LOCAL DEMO</b><span>Changes are saved only in this browser. No database or real account authentication is used.</span></aside>');
   if(page==='Home'&&weeklyDigestDue())app.insertAdjacentHTML('afterbegin',weeklyDigestBanner());
+  if(page==='NoticeHub'){
+    noticeHubContent();
+    if(!LOCAL_DEMO_MODE){refreshNoticeHub();noticePollingTimer=window.setInterval(refreshNoticeHub,5000)}
+  }
   if(current?.videoId)scheduleVideoPreconnect(String(current.videoId));
   const heroSearch=document.querySelector('.hero-search');
   if(heroSearch)heroSearch.insertAdjacentHTML('beforeend','<div class="search-suggestions" id="hero-search-suggestions" role="listbox"></div>');
@@ -1248,7 +1325,7 @@ function render(){
     backBar.className='view-backbar';
     const knowledgeHubSubpage=['LearningPath','LearningStage','Resources','Articles','Categories'].includes(page);
     const departmentAdminSubpage=page==='DepartmentAdmin';
-    backBar.innerHTML=`<button type="button" class="view-back-button" data-action="back" aria-label="Go back"><span aria-hidden="true">←</span><b>Back</b></button><span class="view-back-current">${esc(current?'Knowledge Page':({KnowledgeHub:'Knowledge Hub',Department:'Department Space',LearningPath:'Learning Paths',LearningStage:'Learning Page',Resources:'Department Resources',DepartmentAdmin:'Department Workspace',Workspace:'My Learning Workspace',Articles:'Browse Guides',Categories:'Categories',Assistant:'Reference Assistant',NewRequest:'Suggest a Guide',Requests:'My Requests',Admin:'Administration',Queue:'Guide Review',Analytics:'Analytics',Settings:'Settings'}[page]||'Page'))}</span><button type="button" class="view-overview-button" data-page="${knowledgeHubSubpage?'KnowledgeHub':departmentAdminSubpage?'Admin':'Home'}">${knowledgeHubSubpage?'Back to Knowledge Hub':departmentAdminSubpage?'Back to Administration':'Back to overview'} <span aria-hidden="true">→</span></button>`;
+    backBar.innerHTML=`<button type="button" class="view-back-button" data-action="back" aria-label="Go back"><span aria-hidden="true">←</span><b>Back</b></button><span class="view-back-current">${esc(current?'Knowledge Page':({KnowledgeHub:'Knowledge Hub',Department:'Department Space',LearningPath:'Learning Paths',LearningStage:'Learning Page',Resources:'Department Resources',DepartmentAdmin:'Department Workspace',Workspace:'My Learning Workspace',Articles:'Browse Guides',Categories:'Categories',Assistant:'Reference Assistant',NoticeHub:'Notice Hub',NewRequest:'Suggest a Guide',Requests:'My Requests',Admin:'Administration',Queue:'Guide Review',Analytics:'Analytics',Settings:'Settings'}[page]||'Page'))}</span><button type="button" class="view-overview-button" data-page="${knowledgeHubSubpage?'KnowledgeHub':departmentAdminSubpage?'Admin':'Home'}">${knowledgeHubSubpage?'Back to Knowledge Hub':departmentAdminSubpage?'Back to Administration':'Back to overview'} <span aria-hidden="true">→</span></button>`;
     app.prepend(backBar);
   }
   if(showLoginArrival){
@@ -1266,7 +1343,16 @@ function render(){
   }
   if(page==='LearningStage'&&!current)renderLearningPageAttachments();
   document.querySelector('#profile-menu')?.remove()
-  updateLearningPageActionsDock()
+  const learningPageActions=app.querySelector('.learning-page-actions');
+  if(learningPageActions){
+    const actionsContainer=document.createElement('div');
+    actionsContainer.className='learning-page-actions-container';
+    actionsContainer.append(learningPageActions);
+    mainElement.classList.add('learning-page-dock-active');
+    mainElement.insertBefore(actionsContainer,mainElement.querySelector('footer'));
+    app.scrollTop=0;
+    window.scrollTo(0,0)
+  }
 }
 function toast(msg){let el=document.createElement('div');el.className='toast';el.textContent=msg;document.body.append(el);setTimeout(()=>{el.classList.add('toast-exit');setTimeout(()=>el.remove(),320)},2080)}
 function openModal(type,a){
@@ -1365,7 +1451,10 @@ function openModal(type,a){
     const resource=a||{};
     body=`<div class="modal-head"><h2>Delete resource?</h2><button class="close" data-close>×</button></div><p class="page-intro">Delete <b>${esc(resource.title||'this resource')}</b> and its attachments? This cannot be undone.</p><div class="category-form-actions"><button type="button" class="btn outline" data-close>Cancel</button><button type="button" class="btn category-delete-button" data-confirm-delete-resource="${esc(resource.id||'')}">Delete resource</button></div>`;
   }
-  else if(type==='notifications')body=`<div class="modal-head"><h2>Notifications</h2><button class="close" data-close>×</button></div><div class="notification-card"><span class="eyebrow">ENS IT · DEMO</span><b>Security reminder</b><p>Never share a password or one-time MFA code with anyone.</p></div>${load('ens_preferences',{digest:true,compact:false}).digest?weeklyDigestNotification():'<div class="notification-card"><span class="eyebrow">WEEKLY KNOWLEDGE DIGEST</span><b>Digest paused</b><p>Turn on the weekly knowledge digest in Settings to see guide updates here.</p></div>'}`;
+  else if(type==='notifications'){
+    const reviewSops=articles.filter(article=>article.isSop&&article.reviewRequired);
+    body=`<div class="modal-head"><h2>Notifications</h2><button class="close" data-close>×</button></div>${reviewSops.map(article=>`<div class="notification-card sop-notification"><span class="eyebrow">SOP REVIEW · ${esc(article.category)}</span><b>${esc(article.title)}</b><p>${esc(article.reviewReason||'Related content changed; review this procedure.')}</p><small>Open Administration → SOP versions and review.</small></div>`).join('')}<div class="notification-card"><span class="eyebrow">ENS IT · DEMO</span><b>Security reminder</b><p>Never share a password or one-time MFA code with anyone.</p></div>${load('ens_preferences',{digest:true,compact:false}).digest?weeklyDigestNotification():'<div class="notification-card"><span class="eyebrow">WEEKLY KNOWLEDGE DIGEST</span><b>Digest paused</b><p>Turn on the weekly knowledge digest in Settings to see guide updates here.</p></div>'}`
+  }
   else if(type==='signin')body=`<div class="modal-head"><h2>Sign in required</h2><button class="close" data-close>×</button></div><p>Enter your username and password on the sign-in screen.</p>`;
   else if(type==='request')body=`<div class="modal-head"><h2>Report an IT issue</h2><button class="close" data-close>×</button></div><p class="eyebrow">This demo won’t submit or save the request.</p><form class="form" id="support-request-form"><label>Your name<input required value="Junior Malinga"></label><div class="row"><label>Category<select name="category">${categoryOptions(categories[0])}<option>Something else</option></select></label><label>Urgency<select><option>Normal</option><option>High — blocking my work</option><option>Urgent — security risk</option></select></label></div><label>What’s happening?<textarea required rows="4" placeholder="Describe the issue…"></textarea></label><small class="eyebrow">Do not include passwords, MFA codes, or sensitive information.</small><button class="btn">Submit request</button></form>`;
   else if(type==='category'){
@@ -1388,6 +1477,7 @@ function openModal(type,a){
         </div>
         <label>Summary<input name="summary" required value="${esc(a?.summary||'')}"></label>
         <label>Steps — one per line<textarea name="steps" required rows="6">${esc(a?.steps.join('\n')||'')}</textarea></label>
+        <label class="sop-form-option"><input name="isSop" type="checkbox" ${a?.isSop?'checked':''}><span><b>Track as a Standard Operating Procedure</b><small>Save version history and flag this SOP when related guides in its category change.</small></span></label>
         <details class="admin-details">
           <summary>Optional guide details</summary>
           <div class="admin-details-content">
@@ -1412,6 +1502,37 @@ function openModal(type,a){
       </form>`;
   }
   document.querySelector('#modal-root').innerHTML=`<div class="modal-back"><div class="modal ${type==='resource-viewer'?'resource-viewer-modal':''}">${body}</div></div>`;
+}
+async function openSopHistory(id){
+  const article=articles.find(item=>String(item.id)===String(id));
+  if(!article?.isSop){toast('Tracked SOP not found');return}
+  try{
+    const result=LOCAL_DEMO_MODE?{versions:article.sopHistory||[]}:
+      await databaseRequest(`/api/sops/${encodeURIComponent(id)}/versions`);
+    if(!Array.isArray(result.versions))throw new Error('The SOP history API returned incomplete data');
+    const versions=[...result.versions].reverse();
+    const rows=versions.map(version=>{
+      const snapshot=version.snapshot||version.snapshot_json||{};
+      return `<details class="sop-version"><summary><b>Version ${Number(version.version)||1}</b><span>${esc(noticeDate(version.changedAt||version.createdAt||''))}</span></summary><p>${esc(version.changeSummary||'Guide content updated')} · ${esc(version.changedBy||'Administrator')}</p><h4>${esc(snapshot.title||article.title)}</h4><p>${esc(snapshot.summary||'')}</p><ol>${(snapshot.steps||[]).map(step=>`<li>${esc(step)}</li>`).join('')}</ol></details>`
+    }).join('');
+    document.querySelector('#modal-root').innerHTML=`<div class="modal-back"><section class="modal sop-history-modal"><div class="modal-head"><div><span class="eyebrow">VERSION HISTORY</span><h2>${esc(article.title)}</h2></div><button class="close" type="button" data-close aria-label="Close version history">×</button></div>${rows||'<p class="empty">No saved versions are available.</p>'}</section></div>`
+  }catch(error){console.error('[ENSight SOP history]',error);toast(`SOP history could not be loaded: ${error.message}`)}
+}
+async function markSopReviewed(id){
+  if(role!=='admin'){toast('Administrator access is required');return}
+  const article=articles.find(item=>String(item.id)===String(id));
+  if(!article?.isSop){toast('Tracked SOP not found');return}
+  try{
+    if(LOCAL_DEMO_MODE){
+      articles=articles.map(item=>String(item.id)===String(id)?{...item,reviewRequired:false,reviewReason:'',reviewedAt:new Date().toISOString(),reviewedBy:username||'Administrator'}:item);
+      saveLocalDemoState()
+    }else{
+      const result=await databaseRequest(`/api/sops/${encodeURIComponent(id)}/review`,{method:'POST',body:{}});
+      if(!result.article)throw new Error('The SOP review API did not return the updated SOP');
+      articles=articles.map(item=>String(item.id)===String(id)?{...item,...result.article}:item)
+    }
+    render();toast('SOP marked as reviewed')
+  }catch(error){console.error('[ENSight SOP review]',error);toast(`SOP could not be marked reviewed: ${error.message}`)}
 }
 function formatFileSize(value){
   const size=Number(value)||0;
@@ -1844,6 +1965,7 @@ document.addEventListener('click',async e=>{
     const previousCategories=categories,previousArticles=articles,previousRequests=requests,previousFilter=filter;
     categories=categories.filter(existing=>existing!==category);
     articles=articles.map(article=>article.category===category?{...article,category:replacementCategory,updated:'Just now'}:article);
+    flagLocalSopsForReview([replacementCategory],null,`Category content was moved from ${category}`);
     requests=requests.map(request=>request.category===category?{...request,category:replacementCategory,updated:'Just now'}:request);
     if(filter===category)filter='All';
     if(!await persistDatabaseChanges(()=>{categories=previousCategories;articles=previousArticles;requests=previousRequests;filter=previousFilter}))return;
@@ -1852,6 +1974,8 @@ document.addEventListener('click',async e=>{
     toast(hasReferences?`Category deleted. Existing content moved to ${replacementCategory}.`:'Category deleted');return
   }
   if(t.dataset.category){navigateTo('Articles',{nextFilter:t.dataset.category});return}
+  if(t.dataset.action==='sop-history'){await openSopHistory(t.dataset.sopId);return}
+  if(t.dataset.action==='mark-sop-reviewed'){await markSopReviewed(t.dataset.sopId);return}
   if(t.dataset.action==='toggle-saved-guide'){
     const id=String(t.dataset.guideId||'');
     if(!id||!active().some(article=>String(article.id)===id)){toast('This guide is no longer available');return}
@@ -1896,10 +2020,12 @@ document.addEventListener('click',async e=>{
   if(t.dataset.edit){if(role!=='admin'){toast('Administrator demo access only');return}openModal('article',articles.find(a=>String(a.id)===t.dataset.edit));return}
   if(t.dataset.archive){
     if(role!=='admin'){toast('Administrator demo access only');return}
-    let a=articles.find(x=>String(x.id)===t.dataset.archive);if(!a){toast('Guide not found');return}
-    a.archived=!a.archived;
-    if(!await persistDatabaseChanges(()=>{a.archived=!a.archived})){render();return}
-    render();toast(a.archived?'Guide archived':'Guide restored');return
+    const article=articles.find(item=>String(item.id)===t.dataset.archive);if(!article){toast('Guide not found');return}
+    const previous=articles,archived=!article.archived,updatedArticle=versionLocalSop({...article,archived,updated:'Just now'},article);
+    articles=articles.map(item=>String(item.id)===String(article.id)?updatedArticle:item);
+    flagLocalSopsForReview([article.category],article.id,`Related guide ${archived?'archived':'restored'}: ${article.title}`);
+    if(!await persistDatabaseChanges(()=>{articles=previous})){render();return}
+    render();toast(archived?'Guide archived':'Guide restored');return
   }
   if(t.hasAttribute('data-close')){clearResourceObjectUrls();document.querySelector('#modal-root').innerHTML=''}
 });
@@ -2014,6 +2140,50 @@ document.addEventListener('change',async e=>{
   }
 });
 document.addEventListener('submit',async e=>{
+  if(e.target.id==='notice-form'){
+    e.preventDefault();
+    const form=e.target,formData=new FormData(form),title=String(formData.get('title')||'').trim(),body=String(formData.get('body')||'').trim(),department=String(formData.get('department')||'*');
+    if(!title||!body){toast('Add a title and notice update');return}
+    if(department!=='*'&&!departments.some(item=>item.name===department)){toast('Choose a valid department');return}
+    const button=form.querySelector('button[type="submit"],button:not([type])');
+    if(button)button.disabled=true;
+    try{
+      if(LOCAL_DEMO_MODE){
+        notices=[{id:`notice-${crypto.randomUUID()}`,title,body,department,createdBy:username||'Team member',createdAt:new Date().toISOString()},...notices].slice(0,200);
+        saveLocalNoticeHubState()
+      }else{
+        const result=await databaseRequest('/api/notices',{method:'POST',body:{title,body,department}});
+        if(!result.notice)throw new Error('The Notice Hub API did not return the published notice');
+        notices=[result.notice,...notices]
+      }
+      form.reset();
+      const departmentSelect=form.querySelector('[name="department"]');if(departmentSelect)departmentSelect.value=activeDepartment;
+      noticeHubContent();toast('Notice published')
+    }catch(error){console.error('[ENSight Notice Hub notice]',error);toast(`Notice could not be published: ${error.message}`)}
+    finally{if(button)button.disabled=false}
+    return
+  }
+  if(e.target.id==='notice-chat-form'){
+    e.preventDefault();
+    const form=e.target,formData=new FormData(form),message=String(formData.get('message')||'').trim(),guideId=String(formData.get('guideId')||''),guide=active().find(article=>String(article.id)===guideId);
+    if(!message){toast('Write a message before sending');return}
+    if(guideId&&!guide){toast('Choose a published guide to link');return}
+    const button=form.querySelector('button[type="submit"],button:not([type])');
+    if(button)button.disabled=true;
+    try{
+      if(LOCAL_DEMO_MODE){
+        noticeMessages=[...noticeMessages,{id:`message-${crypto.randomUUID()}`,message,department:activeDepartment,guideId,guideTitle:guide?.title||'',createdBy:username||'Team member',createdAt:new Date().toISOString()}].slice(-300);
+        saveLocalNoticeHubState()
+      }else{
+        const result=await databaseRequest('/api/notice-messages',{method:'POST',body:{message,department:activeDepartment,guideId}});
+        if(!result.message)throw new Error('The Notice Hub API did not return the sent message');
+        noticeMessages=[...noticeMessages,result.message].slice(-300)
+      }
+      form.reset();noticeHubContent()
+    }catch(error){console.error('[ENSight Notice Hub chat]',error);toast(`Message could not be sent: ${error.message}`)}
+    finally{if(button)button.disabled=false}
+    return
+  }
   if(e.target.id==='department-resource-form'){
     e.preventDefault();
     if(role!=='admin'){toast('Administrator access is required');return}
@@ -2308,6 +2478,7 @@ document.addEventListener('submit',async e=>{
       const previousCategories=categories,previousArticles=articles,previousRequests=requests,previousFilter=filter;
       categories=categories.map(existing=>existing===originalCategory?category:existing);
       articles=articles.map(article=>article.category===originalCategory?{...article,category,updated:'Just now'}:article);
+      flagLocalSopsForReview([category],null,`Category renamed from ${originalCategory}`);
       requests=requests.map(request=>request.category===originalCategory?{...request,category,updated:'Just now'}:request);
       if(filter===originalCategory)filter=category;
       if(!await persistDatabaseChanges(()=>{categories=previousCategories;articles=previousArticles;requests=previousRequests;filter=previousFilter}))return;
@@ -2326,8 +2497,11 @@ document.addEventListener('submit',async e=>{
     if(!title||!String(f.get('summary')||'').trim()||!steps.length){toast('Add a title, summary, and at least one troubleshooting step');return}
     if(!categories.includes(category)){toast('Choose a valid guide category');return}
     if(videoId===null){toast('Enter a valid YouTube URL or 11-character video ID');return}
-    const isEditing=Boolean(editing),previous=articles,data={title,department,category,topic:String(f.get('topic')||'').trim(),summary:String(f.get('summary')||'').trim(),steps,keywords:parseKeywords(f.get('keywords')),videoId,videoTitle:videoId?String(f.get('videoTitle')||'').trim()||title:'',videoSource:videoId?String(f.get('videoSource')||'').trim()||'YouTube':'',videoDuration:videoId?String(f.get('videoDuration')||'').trim():'',time:String(f.get('time')||editing?.time||'3 min').trim(),updated:'Just now',views:editing?.views||0};
-    if(isEditing)articles=articles.map(a=>String(a.id)===String(editing.id)?{...a,...data}:a);else articles=[{...data,id:Date.now()},...articles];
+    const isEditing=Boolean(editing),previous=articles,oldArticle=isEditing?articles.find(article=>String(article.id)===String(editing.id)):null,data={title,department,category,topic:String(f.get('topic')||'').trim(),summary:String(f.get('summary')||'').trim(),steps,keywords:parseKeywords(f.get('keywords')),videoId,videoTitle:videoId?String(f.get('videoTitle')||'').trim()||title:'',videoSource:videoId?String(f.get('videoSource')||'').trim()||'YouTube':'',videoDuration:videoId?String(f.get('videoDuration')||'').trim():'',time:String(f.get('time')||editing?.time||'3 min').trim(),updated:'Just now',views:editing?.views||0,isSop:f.get('isSop')==='on',archived:oldArticle?.archived===true};
+    const article=versionLocalSop({...data,id:oldArticle?.id||Date.now()},oldArticle);
+    const relatedContentChanged=!oldArticle||JSON.stringify(sopSnapshot(oldArticle))!==JSON.stringify(sopSnapshot(article));
+    if(isEditing)articles=articles.map(existing=>String(existing.id)===String(editing.id)?article:existing);else articles=[article,...articles];
+    if(relatedContentChanged)flagLocalSopsForReview([oldArticle?.category,category],article.id,`Related guide updated: ${title}`);
     if(!await persistDatabaseChanges(()=>{articles=previous}))return;
     editing=null;document.querySelector('#modal-root').innerHTML='';page='Admin';render();toast(isEditing?'Guide updated':'Guide created');
   }
@@ -2369,20 +2543,53 @@ function assistantGuideMatches(queryText){
 function assistantGuideChoice(article){
   return `<button type="button" class="assistant-guide-match" data-open="${esc(article.id)}"><span class="assistant-guide-meta">${esc(article.category)} · ${esc(article.time)} read</span><b>${esc(article.title)}</b><p>${esc(article.summary)}</p><span class="assistant-guide-link">Open guide →</span></button>`
 }
-function assistantReply(queryText){
-  const matches=assistantGuideMatches(queryText),top=matches[0];
-  if(!top||top.score<2)return `<div class="bot-msg assistant-reply"><span class="assistant-reply-label">NO CLOSE MATCH</span><p>No guide matched that description. Try naming the app or device, what happened, and any error message. Leave out passwords and MFA codes.</p><div class="assistant-suggestions">${['Outlook is not syncing','Teams camera or microphone issue','Connect to Wi-Fi or VPN','Reset my password'].map(s=>`<button type="button" data-ask="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`;
-  const next=matches[1],uncertain=top.score<5&&top.matchCount<2||Boolean(next&&top.score-next.score<1.5&&top.score<8);
-  if(uncertain)return `<div class="bot-msg assistant-reply"><span class="assistant-reply-label">POSSIBLE MATCHES</span><p>A few guides might fit. Which one is closest to the problem you’re seeing?</p><div class="assistant-guide-list">${matches.slice(0,3).map(result=>assistantGuideChoice(result.article)).join('')}</div><p class="assistant-follow-up">If none fit, tell me the app or device and any error message.</p></div>`;
-  const article=top.article,steps=article.steps||[];
-  return `<div class="bot-msg assistant-reply"><div class="assistant-answer-heading"><div><span class="assistant-reply-label">MATCHING GUIDE · ${esc(article.category)}</span><h3>${esc(article.title)}</h3></div><span class="assistant-guide-meta">${esc(article.time)} read</span></div><p class="assistant-answer-summary">${esc(article.summary)}</p><div class="assistant-answer-steps"><b>Try these steps</b><ol>${steps.map(step=>`<li>${esc(step)}</li>`).join('')}</ol></div><p class="assistant-follow-up">Try step 1. If the problem continues, open the full guide or contact the IT Service Desk.</p><button type="button" class="btn assistant-open-guide" data-open="${esc(article.id)}">Open full guide →</button><small class="assistant-source-note">From the published ENSight guide.</small></div>`
+const demoHistoricalTickets=[
+  {ticketId:'DEMO-SENS-1042',department:'IT Service Delivery',issue:'Outlook desktop stopped syncing new email after the device changed networks.',troubleshooting:['Confirmed the user was online and Outlook was not in Work Offline mode.','Checked Send/Receive status and the Outbox for a blocked message.','Restarted Outlook and verified mailbox storage.'],resolution:'Outlook resumed syncing after the queued message was removed and the client restarted.',referenceUrl:'',demo:true},
+  {ticketId:'DEMO-SENS-1088',department:'IT Service Delivery',issue:'Microsoft Teams could not use the employee headset microphone during a meeting.',troubleshooting:['Checked the selected microphone in Teams device settings.','Confirmed system microphone permission and reconnected the headset.','Closed other applications that were holding the audio device.'],resolution:'The headset was selected as the Teams input device and the test call confirmed audio.',referenceUrl:'',demo:true},
+  {ticketId:'DEMO-SENS-1121',department:'Infrastructure',issue:'Remote user could not connect to the ENS VPN after a wireless network change.',troubleshooting:['Confirmed general internet access without VPN.','Reconnected with the approved ENS profile and completed MFA.','Recorded the VPN client error and connection time for escalation.'],resolution:'VPN access returned after reconnecting to the approved profile; intermittent drops were escalated to the network team.',referenceUrl:'',demo:true},
+  {ticketId:'DEMO-SENS-1175',department:'IT Service Delivery',issue:'Employee was locked out after replacing a phone and no longer receiving an MFA prompt.',troubleshooting:['Confirmed the sign-in was initiated by the employee.','Checked Authenticator notification access and available alternate verification methods.','Escalated identity verification through the approved Service Desk process.'],resolution:'The account owner completed identity checks and re-registered the approved MFA method.',referenceUrl:'',demo:true},
+  {ticketId:'DEMO-SENS-1204',department:'Infrastructure',issue:'Staff laptop could not join the ENS-Staff Wi-Fi network after forgetting the saved profile.',troubleshooting:['Checked wireless availability and confirmed the selected network name.','Removed the stale profile and rejoined ENS-Staff with the work account.','Verified access to an internal resource.'],resolution:'The device rejoined the secure staff network after the correct account sign-in.',referenceUrl:'',demo:true}
+];
+function assistantTicketMatches(queryText){
+  const terms=assistantQueryTerms(queryText);
+  return demoHistoricalTickets.map(ticket=>{
+    const text=assistantTokens(`${ticket.department} ${ticket.issue} ${ticket.troubleshooting.join(' ')} ${ticket.resolution}`);
+    const score=terms.reduce((total,term)=>total+(text.includes(term)?1:0),0);
+    return {ticket,score}
+  }).filter(result=>result.score>=2).sort((a,b)=>b.score-a.score).slice(0,3).map(result=>result.ticket)
 }
-function ask(text){
+function assistantTicketResults(tickets,sourceConfigured){
+  if(tickets.length)return `<section class="assistant-ticket-results"><div class="assistant-ticket-heading"><b>Similar historical support incidents</b><span>${tickets.some(ticket=>ticket.demo)?'DEMO EXAMPLES':'TICKET RECORDS'}</span></div>${tickets.map(ticket=>`<article class="assistant-ticket"><div><b>${esc(ticket.issue)}</b><span>${esc(ticket.ticketId)} · ${esc(ticket.department)}${ticket.demo?' · DEMO':''}</span></div><p><strong>Troubleshooting</strong></p><ol>${(ticket.troubleshooting||[]).map(step=>`<li>${esc(step)}</li>`).join('')}</ol><p><strong>Resolution</strong><br>${esc(ticket.resolution)}</p>${ticket.referenceUrl?`<a href="${esc(ticket.referenceUrl)}" target="_blank" rel="noopener noreferrer">Open original ticket →</a>`:''}</article>`).join('')}</section>`;
+  return `<p class="assistant-ticket-empty">${sourceConfigured?'No similar historical tickets were found.':'No SupportENS ticket source or imported records are connected yet.'}</p>`
+}
+function assistantReply(queryText,tickets=[],sourceConfigured=true,ticketError=''){
+  const matches=assistantGuideMatches(queryText),top=matches[0];
+  const ticketResults=assistantTicketResults(tickets,sourceConfigured),errorMessage=ticketError?`<p class="assistant-ticket-error">Historical ticket search failed: ${esc(ticketError)}</p>`:'';
+  if(!top||top.score<2)return `<div class="bot-msg assistant-reply"><span class="assistant-reply-label">NO CLOSE GUIDE MATCH</span><p>No guide matched that description. Try naming the app or device, what happened, and any error message. Leave out passwords and MFA codes.</p>${ticketResults}${errorMessage}<div class="assistant-suggestions">${['Outlook is not syncing','Teams camera or microphone issue','Connect to Wi-Fi or VPN','Reset my password'].map(s=>`<button type="button" data-ask="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`;
+  const next=matches[1],uncertain=top.score<5&&top.matchCount<2||Boolean(next&&top.score-next.score<1.5&&top.score<8);
+  if(uncertain)return `<div class="bot-msg assistant-reply"><span class="assistant-reply-label">POSSIBLE MATCHES</span><p>A few guides might fit. Which one is closest to the problem you’re seeing?</p><div class="assistant-guide-list">${matches.slice(0,3).map(result=>assistantGuideChoice(result.article)).join('')}</div>${ticketResults}${errorMessage}<p class="assistant-follow-up">If none fit, tell me the app or device and any error message.</p></div>`;
+  const article=top.article,steps=article.steps||[];
+  return `<div class="bot-msg assistant-reply"><div class="assistant-answer-heading"><div><span class="assistant-reply-label">MATCHING GUIDE · ${esc(article.category)}</span><h3>${esc(article.title)}</h3></div><span class="assistant-guide-meta">${esc(article.time)} read</span></div><p class="assistant-answer-summary">${esc(article.summary)}</p><div class="assistant-answer-steps"><b>Try these steps</b><ol>${steps.map(step=>`<li>${esc(step)}</li>`).join('')}</ol></div><p class="assistant-follow-up">Try step 1. If the problem continues, open the full guide or contact the IT Service Desk.</p><button type="button" class="btn assistant-open-guide" data-open="${esc(article.id)}">Open full guide →</button><small class="assistant-source-note">From the published ENSight guide.</small>${ticketResults}${errorMessage}</div>`
+}
+async function ask(text){
   const queryText=String(text||'').trim(),chat=document.querySelector('#chat');
   if(!chat||!queryText)return;
   document.querySelector('#assistant-suggestions')?.remove();
-  chat.insertAdjacentHTML('beforeend',`<div class="msg-user">${esc(queryText)}</div>${assistantReply(queryText)}`);
+  const responseId=`captens-response-${crypto.randomUUID()}`;
+  chat.insertAdjacentHTML('beforeend',`<div class="msg-user">${esc(queryText)}</div><div class="bot-msg assistant-reply" id="${responseId}">Searching guides and ticket records…</div>`);
   const input=document.querySelector('#ask-input');if(input)input.value='';
+  chat.lastElementChild?.scrollIntoView({block:'nearest',behavior:motionLevel===2?'smooth':'auto'})
+  let tickets=[],sourceConfigured=LOCAL_DEMO_MODE,ticketError='';
+  try{
+    if(LOCAL_DEMO_MODE)tickets=assistantTicketMatches(queryText);
+    else{
+      const result=await databaseRequest(`/api/support-tickets/search?q=${encodeURIComponent(queryText)}&department=${encodeURIComponent(activeDepartment)}`);
+      if(!Array.isArray(result.tickets))throw new Error('The ticket search API returned incomplete data');
+      tickets=result.tickets;sourceConfigured=result.sourceConfigured===true
+    }
+  }catch(error){ticketError=error.message;console.error('[ENSight historical ticket search]',error)}
+  const response=document.getElementById(responseId);
+  if(response)response.outerHTML=assistantReply(queryText,tickets,sourceConfigured,ticketError)
   chat.lastElementChild?.scrollIntoView({block:'nearest',behavior:motionLevel===2?'smooth':'auto'})
 }
 document.querySelectorAll('[data-page]').forEach(()=>{});

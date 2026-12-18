@@ -16,10 +16,12 @@ The app has two runtime modes:
 | Knowledge Hub | Acts as the department’s knowledge home, with search, recommended guides, topic categories, learning paths, and an entry to the Reference Assistant. |
 | Department Resources | Gives each department a browsable resource library in the Knowledge Hub for guides, work documents, PDFs, images, and videos. PDFs, images, and videos preview in the app; Word, Excel, and PowerPoint files can be downloaded or opened in their desktop apps. |
 | Learning Paths | Reached from the Knowledge Hub; each topic opens a full department learning page with formatted text, inline PDF/image/video and Word (.docx) previews, expandable full-page previews, and download links for other Office documents. |
-| Reference Assistant | Searches the published ENSight guide collection for relevant help. It does not send queries to an external AI service. |
+| Notice Hub | Provides department-filtered announcements and a team chat that can link to published guides. PostgreSQL mode polls for shared updates; local demo posts stay in browser storage. |
+| Reference Assistant | Searches published ENSight guides and similar historical support tickets. Local mode uses clearly labeled sample tickets; PostgreSQL mode searches imported records. It does not send queries to an external AI service. |
 | My Learning Workspace | Provides personal drafts, saved guide shortcuts, and collections. Drafts and saved references are stored in this browser under the signed-in username; they do not sync across devices. |
 | Guide suggestions | Lets employees submit guide ideas for administrator review before publication. Suggestions are not sent to an external ticketing system. |
 | Administration | Lets administrators create, edit, and archive guides; manage categories; and manage each department in one workspace with tabs for department details and resources. In Department details, administrators can add, edit, reorder, and delete learning pages, with a title, summary, and content. The page editor uploads videos, PDFs, Office documents, and images into the page’s main content box, separately from the department resource library. Word (.docx) files preview on the page; other Office formats remain downloadable. Drag pages by the handle to reorder them; keyboard users can focus a handle and press the up/down arrow keys. Page content supports paragraphs, headings (`#`, `##`, `###`), and bullet lists (`-`). Each department resource can include a description, a link, and up to 15 uploaded files, and can be assigned to a learning page. Deleting a department moves its guides, learning resources, and personal drafts to another department. |
+| SOP management | Administrators can designate guides as SOPs, view saved versions, and resolve review requests. Changes to a guide in the same category flag tracked SOPs for review and appear in Notifications. |
 | Guide Review | Lets administrators review, approve, or decline submitted guide suggestions. |
 | Analytics | Reports guide adoption, all-time opens, department and category comparisons, feedback, requests, and guide-level details. Reports can be exported as CSV. |
 | Settings | Offers the weekly digest, compact guide cards, global dark mode, and interface animation preferences. |
@@ -41,6 +43,8 @@ The local demo accepts these usernames without checking a password:
 | `user4` | Applications |
 
 There is no `user5` account. Demo employees stay in their assigned department; the administrator can switch departments. Demo changes are stored in the current browser and do not reach PostgreSQL. They are not shared with other browsers or devices.
+
+The Notice Hub and CaptENS sample ticket matches are demonstrations, not live operations or real SupportENS records. Notice Hub messages and announcements are local to the browser. The sample ticket IDs begin with `DEMO-SENS-` and have no external ticket links.
 
 The default department spaces include Infrastructure, Assets, IT Service Delivery, Applications, and Training/ Testing department. Administrators can add departments and manage their details from **Administration → Manage departments**.
 
@@ -103,6 +107,31 @@ The development and preview scripts use port `3000` with `--strictPort`. If the 
    ```
 
 The PostgreSQL API and required schema are initialized by the Vite server. The configured administrator is bootstrapped at startup. If PostgreSQL is unavailable or the connection settings are missing, API requests return an explicit service-unavailable error; check the server output and database configuration.
+
+### Notice Hub and ticket data
+
+PostgreSQL mode stores notices, chat messages, SOP versions/review state, and imported support tickets in PostgreSQL. Notice and chat updates are polled every five seconds while the Notice Hub is open. The department selected in ENSight is used as a visibility filter; PostgreSQL accounts do not yet have trusted department membership, so this is not an authorization boundary. A production rollout should connect department scope to an authoritative identity source.
+
+No SupportENS API or export has been provided, so ENSight does not connect to live SupportENS data. The authenticated, administrator-only `POST /api/support-tickets/import` endpoint is the adapter seam for a future connector or export job. Submit records in this normalized shape:
+
+```json
+{
+  "tickets": [
+    {
+      "ticketId": "SUPPORT-1234",
+      "department": "Infrastructure",
+      "issue": "Short description of the incident",
+      "troubleshooting": ["Step taken", "Another step taken"],
+      "resolution": "How the incident was resolved",
+      "referenceUrl": "https://support.example/tickets/1234"
+    }
+  ]
+}
+```
+
+The importer accepts up to 1,000 records per request and upserts by `ticketId`. CaptENS searches the imported ticket records by relevance and shows their troubleshooting, resolution, and original reference when supplied. Map the real SupportENS export/API fields to this contract before importing production records; do not treat demo tickets as historical evidence.
+
+Tracked SOP versions store a content snapshot and editor/date. A guide content or category change flags tracked SOPs in the same category; an administrator can inspect history and mark the review complete. “Suggest a Guide” is available in the main navigation and continues to use the existing review queue.
 
 Keep `.env` private. Do not commit database URLs, passwords, or other credentials. `.env.example` contains placeholders only.
 
