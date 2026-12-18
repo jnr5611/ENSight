@@ -16,7 +16,7 @@ The app has two runtime modes:
 | Knowledge Hub | Acts as the department’s knowledge home, with search, recommended guides, topic categories, learning paths, and an entry to the Reference Assistant. |
 | Department Resources | Gives each department a browsable resource library in the Knowledge Hub for guides, work documents, PDFs, images, and videos. PDFs, images, and videos preview in the app; Word, Excel, and PowerPoint files can be downloaded or opened in their desktop apps. |
 | Learning Paths | Reached from the Knowledge Hub; each topic opens a full department learning page with formatted text, inline PDF/image/video and Word (.docx) previews, expandable full-page previews, and download links for other Office documents. |
-| Notice Hub | Provides department-filtered announcements and a team chat that can link to published guides. PostgreSQL mode polls for shared updates; local demo posts stay in browser storage. |
+| Notice Hub | Shows department announcements before an optional post form, alongside a focused team chat. New relevant notices appear in a dismissible sign-in popup; administrators can delete notices. Team chat supports searchable published-guide references and image attachments. PostgreSQL mode polls for shared updates; local demo posts stay in browser storage. |
 | Reference Assistant | Searches published ENSight guides and similar historical support tickets. Local mode uses clearly labeled sample tickets; PostgreSQL mode searches imported records. It does not send queries to an external AI service. |
 | My Learning Workspace | Provides personal drafts, saved guide shortcuts, and collections. Drafts and saved references are stored in this browser under the signed-in username; they do not sync across devices. |
 | Guide suggestions | Lets employees submit guide ideas for administrator review before publication. Suggestions are not sent to an external ticketing system. |
@@ -44,7 +44,7 @@ The local demo accepts these usernames without checking a password:
 
 There is no `user5` account. Demo employees stay in their assigned department; the administrator can switch departments. Demo changes are stored in the current browser and do not reach PostgreSQL. They are not shared with other browsers or devices.
 
-The Notice Hub and CaptENS sample ticket matches are demonstrations, not live operations or real SupportENS records. Notice Hub messages and announcements are local to the browser. The sample ticket IDs begin with `DEMO-SENS-` and have no external ticket links.
+The Notice Hub and CaptENS sample ticket matches are demonstrations, not live operations or real SupportENS records. Notice Hub messages and announcements are local to the browser; chat images are stored in browser IndexedDB, and notice dismissals are remembered per demo username. The sample ticket IDs begin with `DEMO-SENS-` and have no external ticket links.
 
 The default department spaces include Infrastructure, Assets, IT Service Delivery, Applications, and Training/ Testing department. Administrators can add departments and manage their details from **Administration → Manage departments**.
 
@@ -75,7 +75,7 @@ The development and preview scripts use port `3000` with `--strictPort`. If the 
 ### Local demo behavior
 
 - No PostgreSQL connection or real account authentication is used.
-- App updates and resource details are saved to local storage; uploaded page and resource files are stored in browser IndexedDB.
+- App updates and resource details are saved to local storage; uploaded page and resource files, including Notice Hub chat images, are stored in browser IndexedDB.
 - Clearing that browser’s site data removes its locally saved demo state.
 - Employee demo accounts cannot switch away from their assigned department.
 - Learning progress is not set or tracked.
@@ -110,7 +110,7 @@ The PostgreSQL API and required schema are initialized by the Vite server. The c
 
 ### Notice Hub and ticket data
 
-PostgreSQL mode stores notices, chat messages, SOP versions/review state, and imported support tickets in PostgreSQL. Notice and chat updates are polled every five seconds while the Notice Hub is open. The department selected in ENSight is used as a visibility filter; PostgreSQL accounts do not yet have trusted department membership, so this is not an authorization boundary. A production rollout should connect department scope to an authoritative identity source.
+PostgreSQL mode stores notices, chat messages, uploaded chat images, SOP versions/review state, and imported support tickets in PostgreSQL. Notice and chat updates are polled every five seconds while the Notice Hub is open. Users can dismiss new-notice popups; administrators can permanently delete announcements. Team chat supports references to published guides and PNG, JPEG, WebP, or GIF image attachments up to 5 MB. The department selected in ENSight is used as a visibility filter; PostgreSQL accounts do not yet have trusted department membership, so this is not an authorization boundary. A production rollout should connect department scope to an authoritative identity source.
 
 No SupportENS API or export has been provided, so ENSight does not connect to live SupportENS data. The authenticated, administrator-only `POST /api/support-tickets/import` endpoint is the adapter seam for a future connector or export job. Submit records in this normalized shape:
 

@@ -10,6 +10,8 @@ const sessionLifetimeMs = 8 * 60 * 60 * 1000;
 const loginWindowMs = 15 * 60 * 1000;
 const maxLoginAttempts = 10;
 const resourceFileMaxBytes = 50 * 1024 * 1024;
+const noticeImageMaxBytes = 5 * 1024 * 1024;
+const noticeImageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 const resourceFileTypes = {
   '.pdf': 'application/pdf',
   '.doc': 'application/msword',
@@ -71,12 +73,12 @@ function readRequestBody(request) {
   });
 }
 
-function readResourceFile(request) {
+function readResourceFile(request, maxBytes = resourceFileMaxBytes, tooLargeMessage = 'Files must be 50 MB or smaller') {
   return new Promise((resolve, reject) => {
     const contentLength = Number(request.headers['content-length']);
-    if (Number.isFinite(contentLength) && contentLength > resourceFileMaxBytes) {
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
       request.resume();
-      reject(httpError(413, 'Files must be 50 MB or smaller'));
+      reject(httpError(413, tooLargeMessage));
       return;
     }
     const chunks = [];
@@ -84,7 +86,7 @@ function readResourceFile(request) {
     let tooLarge = false;
     request.on('data', chunk => {
       size += chunk.length;
-      if (size > resourceFileMaxBytes) {
+      if (size > maxBytes) {
         tooLarge = true;
         chunks.length = 0;
         return;
@@ -93,7 +95,7 @@ function readResourceFile(request) {
     });
     request.on('end', () => {
       if (tooLarge) {
-        reject(httpError(413, 'Files must be 50 MB or smaller'));
+        reject(httpError(413, tooLargeMessage));
         return;
       }
       if (!size) {
@@ -262,8 +264,10 @@ async function createSchema(pool) {
       content_type TEXT NOT NULL,
       size INTEGER NOT NULL CHECK(size > 0),
       data BYTEA NOT NULL,
+      created_by TEXT NOT NULL DEFAULT '',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE resource_files ADD COLUMN IF NOT EXISTS created_by TEXT NOT NULL DEFAULT '';
     CREATE TABLE IF NOT EXISTS sop_versions(
       id TEXT PRIMARY KEY,
       guide_id TEXT NOT NULL REFERENCES guides(id) ON DELETE CASCADE,
@@ -298,9 +302,11 @@ async function createSchema(pool) {
       department TEXT NOT NULL,
       guide_id TEXT NOT NULL DEFAULT '',
       guide_title TEXT NOT NULL DEFAULT '',
+      image_id TEXT REFERENCES resource_files(id),
       created_by TEXT NOT NULL DEFAULT '',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE notice_messages ADD COLUMN IF NOT EXISTS image_id TEXT REFERENCES resource_files(id);
     CREATE TABLE IF NOT EXISTS support_tickets(
       ticket_id TEXT PRIMARY KEY,
       department TEXT NOT NULL DEFAULT '',
@@ -864,10 +870,12 @@ export async function createPostgresApi() {
             [department],
           ),
           pool.query(
-            `SELECT id,message,department,guide_id,guide_title,created_by,created_at
-             FROM (SELECT id,message,department,guide_id,guide_title,created_by,created_at FROM notice_messages
+            `SELECT recent.id,recent.message,recent.department,recent.guide_id,recent.guide_title,recent.image_id,
+                    image.name AS image_name,recent.created_by,recent.created_at
+             FROM (SELECT id,message,department,guide_id,guide_title,image_id,created_by,created_at FROM notice_messages
                WHERE department='*' OR department=$1 ORDER BY created_at DESC LIMIT 300) recent
-             ORDER BY created_at ASC`,
+             LEFT JOIN resource_files image ON image.id=recent.image_id
+             ORDER BY recent.created_at ASC`,
             [department],
           ),
         ]);
@@ -878,7 +886,8 @@ export async function createPostgresApi() {
           })),
           messages: messageRows.rows.map(row => ({
             id: row.id, message: row.message, department: row.department, guideId: row.guide_id,
-            guideTitle: row.guide_title, createdBy: row.created_by, createdAt: row.created_at,
+            guideTitle: row.guide_title, imageId: row.image_id||'', imageName: row.image_name||'',
+            createdBy: row.created_by, createdAt: row.created_at,
           })),
         });
         return;
@@ -902,27 +911,97 @@ export async function createPostgresApi() {
         } });
         return;
       }
+      const noticeMatch = pathname.match(/^\/api\/notices\/([^/]+)$/);
+      if (noticeMatch && request.method === 'DELETE') {
+        ensureSameOrigin(request);
+        await requireAdmin(request);
+        const noticeId = text(decodeURIComponent(noticeMatch[1]), 'Notice ID', { required: true, max: 100 });
+        const result = await pool.query('DELETE FROM notices WHERE id=$1 RETURNING id', [noticeId]);
+        if (!result.rowCount) throw httpError(404, 'Notice not found');
+        jsonResponse(response, 200, { ok: true });
+        return;
+      }
+      if (pathname === '/api/notice-images' && request.method === 'POST') {
+        ensureSameOrigin(request);
+        const url = new URL(request.url || '/', 'http://localhost');
+        const name = text(url.searchParams.get('name'), 'Image name', { required: true, max: 255 })
+          .replace(/[\\/\u0000-\u001f\u007f]/g, '_');
+        const contentType = String(request.headers['content-type']||'').split(';')[0].trim().toLowerCase();
+        const extension = name.slice(name.lastIndexOf('.')).toLowerCase();
+        if (!noticeImageTypes.has(contentType)||resourceFileTypes[extension]!==contentType) {
+          request.resume();
+          throw httpError(415, 'Choose a PNG, JPEG, WebP, or GIF image whose extension matches its file type');
+        }
+        const data = await readResourceFile(request, noticeImageMaxBytes, 'Chat images must be 5 MB or smaller');
+        const id = randomUUID();
+        await pool.query(
+          'INSERT INTO resource_files(id,name,content_type,size,data,created_by) VALUES($1,$2,$3,$4,$5,$6)',
+          [id, name, contentType, data.length, data, user.username],
+        );
+        jsonResponse(response, 201, { file: { id, name, type: contentType, size: data.length } });
+        return;
+      }
+      const noticeImageMatch = pathname.match(/^\/api\/notice-images\/([0-9a-f-]{36})$/i);
+      if (noticeImageMatch && request.method === 'GET') {
+        const result = await pool.query(
+          'SELECT name,content_type,size,data FROM resource_files WHERE id=$1 AND content_type LIKE $2',
+          [noticeImageMatch[1], 'image/%'],
+        );
+        if (!result.rowCount) throw httpError(404, 'Chat image not found');
+        const image = result.rows[0];
+        response.statusCode = 200;
+        response.setHeader('Content-Type', image.content_type);
+        response.setHeader('Content-Length', image.size);
+        response.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(image.name)}`);
+        response.setHeader('Cache-Control', 'private, no-store');
+        response.setHeader('X-Content-Type-Options', 'nosniff');
+        response.end(image.data);
+        return;
+      }
+      if (noticeImageMatch && request.method === 'DELETE') {
+        ensureSameOrigin(request);
+        const image = await pool.query('SELECT created_by FROM resource_files WHERE id=$1 AND content_type LIKE $2', [noticeImageMatch[1], 'image/%']);
+        if (!image.rowCount) throw httpError(404, 'Chat image not found');
+        if (image.rows[0].created_by!==user.username&&user.role!=='admin') throw httpError(403, 'You cannot remove this chat image');
+        const referenced = await pool.query('SELECT 1 FROM notice_messages WHERE image_id=$1 LIMIT 1', [noticeImageMatch[1]]);
+        if (referenced.rowCount) throw httpError(409, 'This image is already attached to a chat message');
+        await pool.query('DELETE FROM resource_files WHERE id=$1', [noticeImageMatch[1]]);
+        jsonResponse(response, 200, { ok: true });
+        return;
+      }
       if (pathname === '/api/notice-messages' && request.method === 'POST') {
         ensureSameOrigin(request);
         const body = await readRequestBody(request);
-        const message = text(body.message, 'Message', { required: true, max: 1000 });
+        const message = text(body.message, 'Message', { max: 1000 });
         const department = text(body.department, 'Department', { required: true, max: 80 });
         const guideId = text(body.guideId, 'Guide ID', { max: 100 });
+        const imageId = text(body.imageId, 'Image ID', { max: 36 });
+        if (!message&&!imageId) throw httpError(400, 'Add a message or attach an image');
         let guideTitle = '';
         if (guideId) {
           const guide = await pool.query('SELECT title FROM guides WHERE id=$1 AND archived=FALSE', [guideId]);
           if (!guide.rowCount) throw httpError(404, 'Published guide not found');
           guideTitle = guide.rows[0].title;
         }
+        let imageName = '';
+        if (imageId) {
+          const image = await pool.query(
+            'SELECT name,content_type FROM resource_files WHERE id=$1 AND created_by=$2',
+            [imageId, user.username],
+          );
+          if (!image.rowCount||!noticeImageTypes.has(image.rows[0].content_type)) throw httpError(404, 'Uploaded chat image not found');
+          imageName = image.rows[0].name;
+        }
         const result = await pool.query(
-          `INSERT INTO notice_messages(id,message,department,guide_id,guide_title,created_by)
-           VALUES($1,$2,$3,$4,$5,$6) RETURNING id,message,department,guide_id,guide_title,created_by,created_at`,
-          [randomUUID(), message, department, guideId, guideTitle, user.username],
+          `INSERT INTO notice_messages(id,message,department,guide_id,guide_title,image_id,created_by)
+           VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,message,department,guide_id,guide_title,image_id,created_by,created_at`,
+          [randomUUID(), message, department, guideId, guideTitle, imageId||null, user.username],
         );
         const row = result.rows[0];
         jsonResponse(response, 201, { message: {
           id: row.id, message: row.message, department: row.department, guideId: row.guide_id,
-          guideTitle: row.guide_title, createdBy: row.created_by, createdAt: row.created_at,
+          guideTitle: row.guide_title, imageId: row.image_id||'', imageName,
+          createdBy: row.created_by, createdAt: row.created_at,
         } });
         return;
       }

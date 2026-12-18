@@ -40,7 +40,7 @@ const LOCAL_DEMO_ACCOUNTS=[
 ];
 let categories=[...defaultCategories],articles=[...seeds],usage={},requests=[],feedback={},analyticsData=null,page='Home',filter='All',query='',current=null,stepsDone=new Set(),editing=null,role=null,username='',accountUsers=[],navigationHistory=[];
 let savedGuideIds=[];
-let managedDepartmentName='',departmentAdminTab='details',resourceObjectUrls=[],learningPageObjectUrls=[],learningPageRenderToken=0,resourceTypeFilter='All',noticePollingTimer=0,notices=[],noticeMessages=[];
+let managedDepartmentName='',departmentAdminTab='details',resourceObjectUrls=[],learningPageObjectUrls=[],learningPageRenderToken=0,resourceTypeFilter='All',noticePollingTimer=0,notices=[],noticeMessages=[],noticeImageObjectUrls=[],noticeImageRenderToken=0,noticeImagePreviewUrl='';
 const stripDepartmentProgress=department=>{
   const {progress,...content}=department;
   return content
@@ -245,6 +245,7 @@ function departmentIconOptions(currentIcon){
 const departmentResourceTypes=['Guide','Document','Tutorial','Video','Image','Template','Scenario','Quiz'];
 const resourceFileAccept='.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.gif,.mp4,.webm,.mov';
 const resourceFileMaxBytes=50*1024*1024,resourceTotalMaxBytes=100*1024*1024,resourceMaxFiles=15;
+const noticeImageMaxBytes=5*1024*1024,noticeImageTypes=new Set(['image/png','image/jpeg','image/webp','image/gif']);
 const resourceFileMimeTypes={
   pdf:'application/pdf',doc:'application/msword',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xls:'application/vnd.ms-excel',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -359,6 +360,61 @@ async function localResourceFileRequest(mode,callback){
     transaction.onerror=()=>{db.close();reject(transaction.error||new Error('Could not access browser file storage'))};
     transaction.onabort=()=>{db.close();reject(transaction.error||new Error('Browser file storage request was cancelled'))};
   })
+}
+async function uploadNoticeImage(file){
+  const extension=file.name.split('.').pop().toLowerCase(),type=file.type||resourceFileMimeTypes[extension];
+  if(!noticeImageTypes.has(type)||resourceFileMimeTypes[extension]!==type)throw new Error('Choose a PNG, JPEG, WebP, or GIF image with a matching file extension');
+  if(file.size<=0||file.size>noticeImageMaxBytes)throw new Error('Chat images must be between 1 byte and 5 MB');
+  const id=`notice-image-${crypto.randomUUID()}`,metadata={id,name:file.name,type,size:file.size};
+  if(LOCAL_DEMO_MODE){
+    await localResourceFileRequest('readwrite',store=>store.put({...metadata,blob:file}));
+    return metadata
+  }
+  const response=await fetch(`/api/notice-images?name=${encodeURIComponent(file.name)}`,{
+    method:'POST',headers:{'Content-Type':type},body:file
+  });
+  const responseText=await response.text();
+  let result;
+  try{result=responseText?JSON.parse(responseText):{}}catch{throw new Error('The ENSight API returned an invalid image-upload response')}
+  if(!response.ok)throw new Error(result.error||`Image upload failed (${response.status})`);
+  if(!result.file)throw new Error('The image-upload API did not return the stored image');
+  return result.file
+}
+async function deleteNoticeImage(id){
+  if(!id)return;
+  if(LOCAL_DEMO_MODE){await localResourceFileRequest('readwrite',store=>store.delete(id));return}
+  const response=await fetch(`/api/notice-images/${encodeURIComponent(id)}`,{method:'DELETE'});
+  if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.error||`Image cleanup failed (${response.status})`)}
+}
+function clearNoticeImageObjectUrls(){
+  noticeImageRenderToken++;
+  for(const url of noticeImageObjectUrls)URL.revokeObjectURL(url);
+  noticeImageObjectUrls=[]
+}
+async function loadNoticeChatImages(){
+  const token=++noticeImageRenderToken;
+  const images=[...document.querySelectorAll('#notice-chat img[data-local-notice-image]')];
+  for(const image of images){
+    try{
+      const stored=await localResourceFileRequest('readonly',store=>store.get(image.dataset.localNoticeImage));
+      if(token!==noticeImageRenderToken||!image.isConnected)continue;
+      if(!stored?.blob)throw new Error(`Could not find ${image.alt} in browser file storage`);
+      const url=URL.createObjectURL(stored.blob);
+      noticeImageObjectUrls.push(url);
+      image.src=url
+    }catch(error){
+      if(image.isConnected){image.classList.add('notice-chat-image-error');image.alt=`Image unavailable: ${image.alt}`}
+      console.error('[ENSight Notice Hub image]',error)
+    }
+  }
+}
+function clearNoticeImagePreview({clearInput=true}={}){
+  if(noticeImagePreviewUrl)URL.revokeObjectURL(noticeImagePreviewUrl);
+  noticeImagePreviewUrl='';
+  const preview=document.querySelector('#notice-image-preview');
+  if(preview){preview.hidden=true;preview.innerHTML=''}
+  const input=document.querySelector('#notice-image-input');
+  if(clearInput&&input)input.value=''
 }
 async function uploadResourceFile(file){
   const extension=file.name.split('.').pop().toLowerCase(),expectedType=resourceFileMimeTypes[extension];
@@ -569,7 +625,7 @@ async function initializeDatabase(){
     }
     applyDatabaseState(state);
     page=role==='admin'?'Admin':'Home';
-    render();return true
+    render();await showPendingNewNotice();return true
   }catch(error){
     const legacy=legacyDatabaseState();
     categories=legacy.categories.length?legacy.categories:[...defaultCategories];
@@ -1136,25 +1192,67 @@ function detail(a){
 }
 function assistant(){return `<div class="page-title"><div class="eyebrow">ENS TROUBLESHOOTING ASSISTANT</div><h1>Search the guides with <em>CaptENS.</em></h1><p>Find published guidance and similar resolved support incidents.</p></div><section class="assistant"><div class="captens-banner"><span class="captens-mark">C</span><div><b>ENSight knowledge search</b><p>Describe an issue or choose an example. CaptENS searches guides and the available ticket library.</p></div><span class="captens-status">DEMO TICKETS</span></div><div class="chatbox" id="chat" aria-live="polite"><div class="bot-msg"><b>What’s not working?</b><p>Name the app or device, describe what happened, and include any error message. Don’t include passwords or MFA codes.</p></div><div class="suggestions" id="assistant-suggestions">${['Outlook is not syncing','Teams camera or microphone issue','Connect to Wi-Fi or VPN','Reset my password'].map(s=>`<button type="button" data-ask="${esc(s)}">${esc(s)}</button>`).join('')}</div><form class="compose" id="ask-form"><input id="ask-input" maxlength="500" autocomplete="off" placeholder="Describe the issue, app, or error…" aria-label="Describe your IT issue"><button class="btn">Search knowledge →</button></form></div><p class="assistant-disclaimer">Ticket matches are labeled demo examples until a SupportENS API or export is connected. CaptENS does not use an external AI service.</p></section>`}
 const noticeHubStorageKey='ens_notice_hub_state';
+let noticeRefreshInFlight=false,noticeHubMutationVersion=0;
 const demoNoticeState={
-  notices:[{id:'demo-notice-welcome',title:'Welcome to the Notice Hub',body:'This sample announcement demonstrates department updates. Replace it with a real team notice before sharing operational information.',department:'*',createdBy:'ENSight demo',createdAt:'2026-01-01T09:00:00.000Z',demo:true}],
-  messages:[{id:'demo-chat-welcome',message:'This is a demo chat message. Share a team update or link a published guide here.',department:'*',guideId:'',guideTitle:'',createdBy:'ENSight demo',createdAt:'2026-01-01T09:05:00.000Z',demo:true}]
+  notices:[{id:'demo-notice-maintenance',title:'Planned network maintenance',body:'Routine updates are scheduled for Saturday from 20:00 to 22:00. Wired access may drop briefly during the work. Contact the Infrastructure team if you have issues afterward.',department:'Infrastructure',createdBy:'Infrastructure team',createdAt:new Date().toISOString(),demo:true}],
+  messages:[{id:'demo-chat-infrastructure',message:'I’ve had a couple of reports of VPN drops this morning. If you’re seeing the same, share the device name and approximate time here so we can compare logs.',department:'Infrastructure',guideId:'',guideTitle:'',createdBy:'Infrastructure team',createdAt:new Date().toISOString(),demo:true}]
 };
+const noticeDismissalsStorageKey=()=>`ens_dismissed_notices:${encodeURIComponent(username.trim().toLowerCase())}`;
 function localNoticeHubState(){
   const saved=load(noticeHubStorageKey,null);
-  return saved&&Array.isArray(saved.notices)&&Array.isArray(saved.messages)?saved:demoNoticeState
+  if(!saved||!Array.isArray(saved.notices)||!Array.isArray(saved.messages))return demoNoticeState;
+  return {
+    notices:saved.notices.map(notice=>notice.id==='demo-notice-welcome'?demoNoticeState.notices[0]:notice),
+    messages:saved.messages.map(message=>message.id==='demo-chat-welcome'?demoNoticeState.messages[0]:message)
+  }
 }
 function noticeDate(value){
   const timestamp=Date.parse(value);
-  return Number.isFinite(timestamp)?new Date(timestamp).toLocaleString():'Just now'
+  if(!Number.isFinite(timestamp))return 'Just now';
+  const date=new Date(timestamp),today=new Date(),time=date.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  const isSameDay=date.getFullYear()===today.getFullYear()&&date.getMonth()===today.getMonth()&&date.getDate()===today.getDate();
+  const yesterday=new Date(today);yesterday.setDate(today.getDate()-1);
+  const isYesterday=date.getFullYear()===yesterday.getFullYear()&&date.getMonth()===yesterday.getMonth()&&date.getDate()===yesterday.getDate();
+  if(isSameDay)return `Today · ${time}`;
+  if(isYesterday)return `Yesterday · ${time}`;
+  return `${date.toLocaleDateString([],{month:'short',day:'numeric',...(date.getFullYear()===today.getFullYear()?{}:{year:'numeric'})})} · ${time}`
+}
+function renderNewNoticePopup(notice){
+  document.querySelector('#new-notice-popup')?.remove();
+  const popup=document.createElement('aside');
+  popup.id='new-notice-popup';
+  popup.className='new-notice-popup';
+  popup.setAttribute('role','status');
+  popup.innerHTML=`<div class="new-notice-popup-heading">New announcement</div><b>${esc(notice.title)}</b><p>${esc(notice.body)}</p><small>${esc(notice.department==='*'?'All departments':notice.department)} · ${esc(notice.createdBy||'Team member')}</small><button type="button" class="new-notice-popup-dismiss" data-action="dismiss-new-notice" data-notice-id="${esc(notice.id)}">Dismiss</button>`;
+  document.body.append(popup)
+}
+async function showPendingNewNotice(){
+  try{
+    const state=LOCAL_DEMO_MODE?localNoticeHubState():await databaseRequest(`/api/notice-hub?department=${encodeURIComponent(activeDepartment)}`);
+    if(!Array.isArray(state.notices))throw new Error('The Notice Hub API returned incomplete notice data');
+    notices=state.notices;
+    const storedDismissals=load(noticeDismissalsStorageKey(),[]);
+    const dismissed=new Set(Array.isArray(storedDismissals)?storedDismissals.map(String):[]);
+    const pending=notices.filter(notice=>(notice.department==='*'||notice.department===activeDepartment)&&!notice.demo&&!dismissed.has(String(notice.id)))
+      .sort((a,b)=>(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0));
+    if(pending.length)renderNewNoticePopup(pending[0])
+  }catch(error){
+    console.error('[ENSight Notice Hub sign-in notices]',error);
+    toast(`New notices could not be loaded: ${error.message}`)
+  }
+}
+function openNoticeDeleteConfirmation(notice){
+  document.querySelector('#modal-root').innerHTML=`<div class="modal-back"><section class="modal notice-delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="notice-delete-title"><div class="modal-head"><h2 id="notice-delete-title">Delete this notice?</h2><button class="close" type="button" data-close aria-label="Close dialog">×</button></div><p class="page-intro"><b>${esc(notice.title)}</b> will be permanently removed from the Notice Hub.</p><div class="category-form-actions"><button class="btn outline" type="button" data-close>Cancel</button><button class="btn notice-delete-confirm" type="button" data-action="confirm-delete-notice" data-notice-id="${esc(notice.id)}">Delete notice</button></div></section></div>`
 }
 function noticeHubContent(){
+  clearNoticeImageObjectUrls();
   const visibleNotices=notices.filter(notice=>notice.department==='*'||notice.department===activeDepartment);
   const visibleMessages=noticeMessages.filter(message=>message.department==='*'||message.department===activeDepartment);
-  const noticeList=visibleNotices.map(notice=>`<article class="notice-card"><div class="notice-meta"><span>${notice.demo?'DEMO EXAMPLE':'NOTICE'} · ${esc(notice.department==='*'?'All departments':notice.department)}</span><time>${esc(noticeDate(notice.createdAt))}</time></div><h3>${esc(notice.title)}</h3><p>${esc(notice.body)}</p><small>Posted by ${esc(notice.createdBy||'Team member')}</small></article>`).join('');
+  const noticeList=visibleNotices.map(notice=>`<article class="notice-card"><div class="notice-meta"><span>${notice.demo?'Sample':'For '+(notice.department==='*'?'all departments':notice.department)}</span><time>${esc(noticeDate(notice.createdAt))}</time></div><h3>${esc(notice.title)}</h3><p>${esc(notice.body)}</p><div class="notice-card-footer"><small>Posted by ${esc(notice.createdBy||'Team member')}</small>${role==='admin'?`<button type="button" class="notice-delete-button" data-action="delete-notice" data-notice-id="${esc(notice.id)}">Delete</button>`:''}</div></article>`).join('');
   const chatList=visibleMessages.map(message=>{
     const guide=articles.find(article=>String(article.id)===String(message.guideId));
-    return `<article class="notice-chat-message ${message.demo?'is-demo':''}"><div><b>${esc(message.createdBy||'Team member')}</b><time>${esc(noticeDate(message.createdAt))}</time>${message.demo?'<span>DEMO</span>':''}</div><p>${esc(message.message)}</p>${message.guideId?`<button class="text-action" type="button" data-open="${esc(message.guideId)}">${esc(guide?.title||message.guideTitle||'Open linked guide')} →</button>`:''}</article>`
+    const image=message.imageId?`<figure class="notice-chat-attachment"><img ${LOCAL_DEMO_MODE?`data-local-notice-image="${esc(message.imageId)}"`:`src="/api/notice-images/${encodeURIComponent(message.imageId)}"`} alt="${esc(message.imageName||'Shared image')}"><figcaption>${esc(message.imageName||'Shared image')}</figcaption></figure>`:'';
+    return `<article class="notice-chat-message ${message.demo?'is-demo':''}"><div><b>${esc(message.createdBy||'Team member')}</b><time>${esc(noticeDate(message.createdAt))}</time>${message.demo?'<span>Sample</span>':''}</div>${message.message?`<p>${esc(message.message)}</p>`:''}${image}${message.guideId?`<button class="text-action" type="button" data-open="${esc(message.guideId)}">${esc(guide?.title||message.guideTitle||'Open linked guide')} →</button>`:''}</article>`
   }).join('');
   const noticeRoot=document.querySelector('#notice-list');
   if(noticeRoot)noticeRoot.innerHTML=noticeList||'<p class="empty">No notices for this department yet.</p>';
@@ -1162,36 +1260,68 @@ function noticeHubContent(){
   if(chatRoot){
     const atBottom=chatRoot.scrollHeight-chatRoot.scrollTop<=chatRoot.clientHeight+30;
     chatRoot.innerHTML=chatList||'<p class="empty">No team messages yet. Start the conversation.</p>';
-    if(atBottom)chatRoot.scrollTop=chatRoot.scrollHeight
+    if(atBottom)chatRoot.scrollTop=chatRoot.scrollHeight;
+    if(LOCAL_DEMO_MODE)loadNoticeChatImages()
   }
 }
 function noticeHubPage(){
   if(LOCAL_DEMO_MODE){const state=localNoticeHubState();notices=state.notices;noticeMessages=state.messages}
   const departmentOptions=[...departments.map(department=>`<option value="${esc(department.name)}" ${department.name===activeDepartment?'selected':''}>${esc(department.name)}</option>`)];
-  const guideOptions=departmentArticles().map(article=>`<option value="${esc(article.id)}">${esc(article.title)}</option>`).join('');
-  return `<div class="page-title"><div class="eyebrow">TEAM COMMUNICATION</div><h1>Notice <em>Hub.</em></h1><p>Share department updates and keep useful team conversations in one place.</p></div><div class="notice-hub-layout"><section class="notice-panel"><div class="notice-panel-heading"><div><div class="eyebrow">RECENT UPDATES</div><h2>Announcements</h2></div><span id="notice-sync-status">${LOCAL_DEMO_MODE?'LOCAL DEMO · THIS BROWSER':'SHARED · LIVE POLLING'}</span></div><form class="form notice-compose" id="notice-form"><label>Notice title<input name="title" maxlength="160" required placeholder="What should the team know?"></label><label>Share with<select name="department"><option value="*">All departments</option>${departmentOptions.join('')}</select></label><label>Update<textarea name="body" rows="3" maxlength="2000" required placeholder="Add the details and any next steps…"></textarea></label><button class="btn">Publish notice</button></form><div class="notice-list" id="notice-list"></div></section><section class="notice-panel notice-chat-panel"><div class="notice-panel-heading"><div><div class="eyebrow">${esc(activeDepartment.toUpperCase())}</div><h2>Team chat</h2></div><span class="notice-live-indicator">● ${LOCAL_DEMO_MODE?'DEMO':'POLLING'}</span></div><p class="notice-chat-intro">Messages are visible to this department and all-department participants. Don’t share passwords, MFA codes, or sensitive personal information.</p><div class="notice-chat-feed" id="notice-chat" aria-live="polite"></div><form class="form notice-chat-compose" id="notice-chat-form"><label>Message<textarea name="message" rows="3" maxlength="1000" required placeholder="Write a team message…"></textarea></label><label>Link a published guide (optional)<select name="guideId"><option value="">No guide link</option>${guideOptions}</select></label><button class="btn">Send message →</button></form></section></div><p class="notice-disclaimer">${LOCAL_DEMO_MODE?'Demo notices and chat are stored only in this browser.':'PostgreSQL mode shares updates between authenticated users; membership is based on the selected department.'} External chat services are not connected.</p>`
+  const guideOptions=active().map(article=>`<option value="${esc(article.id)}" data-search="${esc(`${article.title} ${departmentForArticle(article)} ${article.category}`.toLocaleLowerCase())}">${esc(article.title)} — ${esc(departmentForArticle(article))}</option>`).join('');
+  return `<div class="page-title notice-hub-title"><div class="eyebrow">TEAM UPDATES</div><h1>Notice <em>Hub</em></h1><p>Department announcements and a shared place to discuss them.</p></div><div class="notice-hub-layout">
+    <section class="notice-panel notice-announcements-panel" aria-labelledby="notice-announcements-heading">
+      <header class="notice-section-banner"><div><h2 id="notice-announcements-heading">Announcements</h2><p>Updates for ${esc(activeDepartment)} and all departments.</p></div><span id="notice-sync-status">${LOCAL_DEMO_MODE?'Saved in this browser':'Live'}</span></header>
+      <div class="notice-list" id="notice-list"></div>
+      <details class="notice-compose-disclosure">
+        <summary><span>Post an announcement</span><small>Share an update with a department or everyone</small></summary>
+        <form class="form notice-compose" id="notice-form"><label>Title<input name="title" maxlength="160" required placeholder="e.g. Planned network maintenance"></label><label>Share with<select name="department"><option value="*">All departments</option>${departmentOptions.join('')}</select></label><label>Announcement<textarea name="body" rows="4" maxlength="2000" required placeholder="What is changing, when, and who is affected?"></textarea></label><button class="btn">Publish announcement</button></form>
+      </details>
+    </section>
+    <section class="notice-panel notice-chat-panel" aria-labelledby="notice-chat-heading">
+      <header class="notice-section-banner notice-chat-banner"><div><h2 id="notice-chat-heading">${esc(activeDepartment)} chat</h2><p>Ask a question, share a screenshot, or link a guide.</p></div><span class="notice-live-indicator">${LOCAL_DEMO_MODE?'Demo':'Live'}</span></header>
+      <p class="notice-chat-intro">Visible to this department and participants from all departments. Do not share passwords or MFA codes.</p>
+      <div class="notice-chat-feed" id="notice-chat" aria-live="polite"></div>
+      <form class="form notice-chat-compose" id="notice-chat-form">
+        <label>Message<textarea name="message" rows="2" maxlength="1000" placeholder="Write a message…"></textarea></label>
+        <details class="notice-chat-options">
+          <summary>Add a guide or screenshot</summary>
+          <label>Search guides<input id="notice-guide-search" type="search" autocomplete="off" placeholder="Search by title or department"></label>
+          <label>Link a published guide<select name="guideId" id="notice-guide-select"><option value="">No guide selected</option>${guideOptions}</select></label>
+          <label class="notice-image-upload">Attach screenshot<input id="notice-image-input" name="image" type="file" accept="image/png,image/jpeg,image/webp,image/gif"><small>PNG, JPEG, WebP, or GIF · max 5 MB</small></label>
+          <div id="notice-image-preview" class="notice-image-preview" hidden></div>
+        </details>
+        <div class="notice-chat-submit"><button class="btn">Send message</button></div>
+      </form>
+    </section>
+  </div><p class="notice-disclaimer">${LOCAL_DEMO_MODE?'Demo updates are saved only in this browser.':'Updates are shared through ENSight; department access follows the selected department.'}</p>`
 }
 function saveLocalNoticeHubState(){
   localStorage.setItem(noticeHubStorageKey,JSON.stringify({notices, messages:noticeMessages}))
 }
 async function refreshNoticeHub(){
+  if(noticeRefreshInFlight)return;
+  noticeRefreshInFlight=true;
+  const requestedDepartment=activeDepartment,mutationVersion=noticeHubMutationVersion;
   try{
+    const previousNotices=JSON.stringify(notices),previousMessages=JSON.stringify(noticeMessages);
     if(LOCAL_DEMO_MODE){const state=localNoticeHubState();notices=state.notices;noticeMessages=state.messages}
     else{
-      const state=await databaseRequest(`/api/notice-hub?department=${encodeURIComponent(activeDepartment)}`);
+      const state=await databaseRequest(`/api/notice-hub?department=${encodeURIComponent(requestedDepartment)}`);
       if(!Array.isArray(state.notices)||!Array.isArray(state.messages))throw new Error('The Notice Hub API returned incomplete data');
+      if(page!=='NoticeHub'||requestedDepartment!==activeDepartment||mutationVersion!==noticeHubMutationVersion)return;
       notices=state.notices;noticeMessages=state.messages
     }
     if(page==='NoticeHub'){
-      noticeHubContent();
+      const changed=previousNotices!==JSON.stringify(notices)||previousMessages!==JSON.stringify(noticeMessages);
+      if(changed)noticeHubContent();
       const status=document.querySelector('#notice-sync-status');
-      if(status)status.textContent=LOCAL_DEMO_MODE?'LOCAL DEMO · THIS BROWSER':'SHARED · UPDATED '+new Date().toLocaleTimeString()
+      if(status&&(LOCAL_DEMO_MODE||changed||status.textContent.startsWith('Could not update')))status.textContent=LOCAL_DEMO_MODE?'Saved in this browser':'Updated '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})
     }
   }catch(error){
     console.error(`[ENSight Notice Hub ${LOCAL_DEMO_MODE?'local demo':'PostgreSQL'}]`,error);
     const status=document.querySelector('#notice-sync-status');
-    if(status)status.textContent='UPDATE FAILED · RETRYING'
-  }
+    if(status)status.textContent='Could not update · retrying'
+  }finally{noticeRefreshInFlight=false}
 }
 window.addEventListener('storage',event=>{
   if(event.key===noticeHubStorageKey&&page==='NoticeHub')refreshNoticeHub()
@@ -1272,8 +1402,11 @@ function render(){
   mainElement.querySelector(':scope > .learning-page-actions')?.remove();
   clearResourceObjectUrls();
   clearLearningPageObjectUrls();
+  clearNoticeImageObjectUrls();
+  clearNoticeImagePreview();
   applyDarkModePreference();
   if(!role){
+    document.querySelector('#new-notice-popup')?.remove();
     renderedViewKey='login';
     document.body.classList.add('login-mode');
     document.body.classList.remove('app-mode');
@@ -1679,6 +1812,40 @@ const learningPagePreviewPlaceholders=new WeakMap();
 document.addEventListener('click',async e=>{
   const t=e.target.closest('button,[data-page]');
   if(!t)return;
+  if(t.dataset.action==='dismiss-new-notice'){
+    const noticeId=String(t.dataset.noticeId||'');
+    try{
+      const stored=load(noticeDismissalsStorageKey(),[]),dismissed=Array.isArray(stored)?stored.map(String):[];
+      if(noticeId&&!dismissed.includes(noticeId))dismissed.push(noticeId);
+      localStorage.setItem(noticeDismissalsStorageKey(),JSON.stringify(dismissed));
+      document.querySelector('#new-notice-popup')?.remove();
+      showPendingNewNotice()
+    }catch(error){console.error('[ENSight Notice Hub notice dismissal]',error);toast(`Notice could not be dismissed: ${error.message}`)}
+    return
+  }
+  if(t.dataset.action==='delete-notice'){
+    if(role!=='admin'){toast('Administrator access is required to delete notices');return}
+    const notice=notices.find(item=>String(item.id)===String(t.dataset.noticeId));
+    if(!notice){toast('Notice not found');return}
+    openNoticeDeleteConfirmation(notice);return
+  }
+  if(t.dataset.action==='confirm-delete-notice'){
+    if(role!=='admin'){toast('Administrator access is required to delete notices');return}
+    const noticeId=String(t.dataset.noticeId||'');
+    if(!notices.some(item=>String(item.id)===noticeId)){toast('Notice not found');return}
+    t.disabled=true;
+    try{
+      if(LOCAL_DEMO_MODE){notices=notices.filter(item=>String(item.id)!==noticeId);saveLocalNoticeHubState()}
+      else await databaseRequest(`/api/notices/${encodeURIComponent(noticeId)}`,{method:'DELETE'});
+      if(!LOCAL_DEMO_MODE)noticeHubMutationVersion++;
+      notices=notices.filter(item=>String(item.id)!==noticeId);
+      document.querySelector('#modal-root').innerHTML='';
+      if(document.querySelector('#new-notice-popup [data-notice-id]')?.dataset.noticeId===noticeId)document.querySelector('#new-notice-popup')?.remove();
+      noticeHubContent();toast('Notice deleted')
+    }catch(error){console.error('[ENSight Notice Hub notice deletion]',error);toast(`Notice could not be deleted: ${error.message}`);t.disabled=false}
+    return
+  }
+  if(t.dataset.action==='clear-notice-image'){clearNoticeImagePreview();return}
   if(t.dataset.action==='toggle-learning-page-preview'){
     const preview=t.closest('.learning-page-file-preview');
     if(!preview)return;
@@ -2113,6 +2280,11 @@ document.addEventListener('input',e=>{
     if(empty)empty.hidden=visibleCount>0;
     return
   }
+  if(searchId==='notice-guide-search'){
+    const term=value.trim().toLocaleLowerCase();
+    document.querySelectorAll('#notice-guide-select option[data-search]').forEach(option=>{option.hidden=Boolean(term)&&!option.dataset.search.includes(term)});
+    return
+  }
   if(!['global-search','hero-search','library-search','resource-search'].includes(searchId))return;
   if(searchId==='global-search'){refreshSearchSuggestions();return}
   query=value;render();
@@ -2122,6 +2294,22 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('focusin',e=>{if(['global-search','hero-search','library-search'].includes(e.target.id))refreshSearchSuggestions()});
 document.addEventListener('change',async e=>{
+  if(e.target.id==='notice-image-input'){
+    const file=e.target.files?.[0];
+    if(!file){clearNoticeImagePreview();return}
+    const extension=file.name.split('.').pop().toLowerCase(),type=file.type||resourceFileMimeTypes[extension],preview=document.querySelector('#notice-image-preview');
+    clearNoticeImagePreview({clearInput:false});
+    if(!noticeImageTypes.has(type)||resourceFileMimeTypes[extension]!==type||file.size<=0||file.size>noticeImageMaxBytes){
+      toast('Choose a PNG, JPEG, WebP, or GIF image up to 5 MB');
+      return
+    }
+    if(preview){
+      noticeImagePreviewUrl=URL.createObjectURL(file);
+      preview.innerHTML=`<img src="${noticeImagePreviewUrl}" alt="${esc(file.name)}"><span>${esc(file.name)}</span><button type="button" class="text-action" data-action="clear-notice-image">Remove image</button>`;
+      preview.hidden=false
+    }
+    return
+  }
   if(e.target.id==='managed-department-select'){
     managedDepartmentName=e.target.value;
     render();return
@@ -2154,9 +2342,10 @@ document.addEventListener('submit',async e=>{
       }else{
         const result=await databaseRequest('/api/notices',{method:'POST',body:{title,body,department}});
         if(!result.notice)throw new Error('The Notice Hub API did not return the published notice');
+        noticeHubMutationVersion++;
         notices=[result.notice,...notices]
       }
-      form.reset();
+      form.reset();form.closest('.notice-compose-disclosure')?.removeAttribute('open');
       const departmentSelect=form.querySelector('[name="department"]');if(departmentSelect)departmentSelect.value=activeDepartment;
       noticeHubContent();toast('Notice published')
     }catch(error){console.error('[ENSight Notice Hub notice]',error);toast(`Notice could not be published: ${error.message}`)}
@@ -2165,22 +2354,32 @@ document.addEventListener('submit',async e=>{
   }
   if(e.target.id==='notice-chat-form'){
     e.preventDefault();
-    const form=e.target,formData=new FormData(form),message=String(formData.get('message')||'').trim(),guideId=String(formData.get('guideId')||''),guide=active().find(article=>String(article.id)===guideId);
-    if(!message){toast('Write a message before sending');return}
+    const form=e.target,formData=new FormData(form),message=String(formData.get('message')||'').trim(),guideId=String(formData.get('guideId')||''),guide=active().find(article=>String(article.id)===guideId),imageFile=form.querySelector('#notice-image-input')?.files?.[0];
+    if(!message&&!imageFile){toast('Write a message or attach an image');return}
     if(guideId&&!guide){toast('Choose a published guide to link');return}
     const button=form.querySelector('button[type="submit"],button:not([type])');
     if(button)button.disabled=true;
+    let uploadedImage=null;
     try{
+      if(imageFile)uploadedImage=await uploadNoticeImage(imageFile);
       if(LOCAL_DEMO_MODE){
-        noticeMessages=[...noticeMessages,{id:`message-${crypto.randomUUID()}`,message,department:activeDepartment,guideId,guideTitle:guide?.title||'',createdBy:username||'Team member',createdAt:new Date().toISOString()}].slice(-300);
+        noticeMessages=[...noticeMessages,{id:`message-${crypto.randomUUID()}`,message,department:activeDepartment,guideId,guideTitle:guide?.title||'',imageId:uploadedImage?.id||'',imageName:uploadedImage?.name||'',createdBy:username||'Team member',createdAt:new Date().toISOString()}].slice(-300);
         saveLocalNoticeHubState()
       }else{
-        const result=await databaseRequest('/api/notice-messages',{method:'POST',body:{message,department:activeDepartment,guideId}});
+        const result=await databaseRequest('/api/notice-messages',{method:'POST',body:{message,department:activeDepartment,guideId,imageId:uploadedImage?.id||''}});
         if(!result.message)throw new Error('The Notice Hub API did not return the sent message');
+        noticeHubMutationVersion++;
         noticeMessages=[...noticeMessages,result.message].slice(-300)
       }
-      form.reset();noticeHubContent()
-    }catch(error){console.error('[ENSight Notice Hub chat]',error);toast(`Message could not be sent: ${error.message}`)}
+      form.reset();form.querySelector('.notice-chat-options')?.removeAttribute('open');clearNoticeImagePreview();noticeHubContent()
+    }catch(error){
+      console.error('[ENSight Notice Hub chat]',error);
+      if(uploadedImage){
+        try{await deleteNoticeImage(uploadedImage.id)}
+        catch(cleanupError){console.error('[ENSight Notice Hub image cleanup]',cleanupError);toast(`Unused chat image could not be removed: ${cleanupError.message}`)}
+      }
+      toast(`Message could not be sent: ${error.message}`)
+    }
     finally{if(button)button.disabled=false}
     return
   }
@@ -2415,7 +2614,7 @@ document.addEventListener('submit',async e=>{
         const demoUser=LOCAL_DEMO_ACCOUNTS.find(user=>user.username===requestedUsername.toLocaleLowerCase());
         if(!demoUser)throw new Error('Choose admin, user1, user2, user3, or user4.');
         setAuthenticatedUser(demoUser);
-        page=role==='admin'?'Admin':'Home';render();toast(`Opened local demo as ${username}`);form.reset();return
+        page=role==='admin'?'Admin':'Home';render();showPendingNewNotice();toast(`Opened local demo as ${username}`);form.reset();return
       }
       const authentication=await databaseRequest('/api/auth/login',{method:'POST',body:{username:String(data.get('username')||''),password:String(data.get('password')||'')}});
       setAuthenticatedUser(authentication.user);
